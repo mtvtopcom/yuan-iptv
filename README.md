@@ -5,6 +5,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Android%20TV%20%7C%20TV%20Box-3DDC84?logo=android&logoColor=white)](#)
 [![Android](https://img.shields.io/badge/Android-6.0%2B%20(API%2023%2B)-blue)](#)
 [![ABI](https://img.shields.io/badge/ABI-armeabi--v7a%20%7C%20arm64--v8a-orange)](#)
+[![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?logo=kotlin&logoColor=white)](#)
 [![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose%20Material3-4285F4)](#)
 [![Media3](https://img.shields.io/badge/Player-Media3%201.5.1%20%2B%20IJKplayer-ff69b4)](#)
@@ -357,7 +358,21 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ---
 
-## 📄 第三方组件与许可
+## 📄 许可证与第三方组件
+
+### 本项目许可（MIT OR Apache-2.0）
+
+本项目**原创源代码与文档**采用 **MIT License 或 Apache License 2.0 双许可**（SPDX：`MIT OR Apache-2.0`），你可以任选其一，在其条款下使用、修改与分发：
+
+- [LICENSE](LICENSE) — 双许可总说明与第三方组件范围
+- [LICENSE-MIT](LICENSE-MIT) — MIT License 全文
+- [LICENSE-APACHE](LICENSE-APACHE) — Apache License 2.0 全文
+
+```text
+Copyright (c) 2026 mtvtopcom
+```
+
+### 第三方组件
 
 本项目为独立实现，参考了 [mytv-android](https://github.com/mytv-android/mytv-android) 在 TV 端的信息架构与交互思路（未包含其源码与资源）。使用的第三方组件版权归各自作者所有：
 
@@ -370,7 +385,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | ZXing | 推送二维码生成 | Apache-2.0 |
 | [mtvtopcom/myTVlogo](https://github.com/mtvtopcom/myTVlogo) | 标准台标图片库（运行时远程拉取，不随仓库分发图片） | 上游 [mytv-android/myTVlogo](https://github.com/mytv-android/myTVlogo) 为 AGPL-3.0 |
 
-> 本仓库自身未声明开源许可证文件，代码与文档仅用于学习、研究与个人使用。**对外分发 APK（包括公开发布 Release）会触发 LGPL / AGPL 等第三方组件的相应义务**，请在分发前阅读 [IJK 许可证合规核查](docs/IJK许可证合规核查.md) 并补齐第三方声明、许可证全文与源码获取方式；商业使用或预装前请自行咨询法务。
+> **注意**：MIT / Apache-2.0 双许可**仅覆盖本项目作者原创的代码与文档**，不覆盖上述第三方组件及运行时引用的外部资源。**对外分发 APK（包括公开发布 Release）仍需履行 LGPL / AGPL 等第三方组件的相应义务**，请在分发前阅读 [IJK 许可证合规核查](docs/IJK许可证合规核查.md) 并补齐第三方声明、许可证全文与源码获取方式；商业使用或预装前请自行咨询法务。
 
 ---
 

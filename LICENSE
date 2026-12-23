@@ -1,0 +1,31 @@
+源直播TV (YuanZhiBoTV)
+Copyright (c) 2026 mtvtopcom
+
+SPDX-License-Identifier: MIT OR Apache-2.0
+
+本项目的原创源代码与文档采用 MIT License 与 Apache License 2.0 双许可。
+你可以任选其一，在其条款下使用、复制、修改、合并、发布、分发、再许可或销售本项目的副本：
+
+  * MIT License ........................ 见 LICENSE-MIT
+  * Apache License, Version 2.0 ........ 见 LICENSE-APACHE
+
+This project is dual-licensed under either of the following licenses,
+at your option:
+
+  * MIT License (see LICENSE-MIT)
+  * Apache License, Version 2.0 (see LICENSE-APACHE)
+
+-------------------------------------------------------------------------------
+第三方组件说明 / Third-party components
+
+上述双许可仅适用于本项目作者原创的源代码与文档，不覆盖仓库中随附或运行时
+引用的第三方组件。包括但不限于：
+
+  * IJKplayer / FFmpeg / OpenSSL / SoundTouch / libyuv 等播放内核原生库
+  * AndroidX Media3 (ExoPlayer)、Coil、ZXing
+  * 标准台标库 myTVlogo（运行时远程加载的图片与数据，AGPL-3.0）
+  * 首次启动预置的公开示例订阅源（Free-TV IPTV）
+
+这些组件仍遵循各自原始许可证。对外分发包含上述组件的安装包（APK）时，
+请同时履行对应第三方许可证的义务；详情与核查记录见
+docs/IJK许可证合规核查.md。
