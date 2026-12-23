@@ -23,15 +23,15 @@
 
 | 首页 · 直播开始与最近观看 | 直播播放 · 底部信息栏（Media3） |
 | :---: | :---: |
-| <img src="docs/images/home.jpg" alt="源直播TV 首页：订阅源切换、从直播开始、最近观看与导航" width="540"> | <img src="docs/images/live.jpg" alt="源直播TV 直播播放画面：台标、频道号、线路、画质、声道、码率、实时速率与播放内核" width="540"> |
+| <img src="docs/images/home.jpg" alt="源直播TV 首页：订阅源切换、从直播开始、最近观看与导航" width="420"> | <img src="docs/images/live.jpg" alt="源直播TV 直播播放画面：台标、频道号、线路、画质、声道、码率、实时速率与播放内核" width="420"> |
 | **双内核兜底 · IJKplayer 实播** | **时移回看 · 后退 15 秒** |
-| <img src="docs/images/live-ijk.jpg" alt="源直播TV 使用 IJKplayer 内核播放直播，底部显示 IJK 徽标" width="540"> | <img src="docs/images/timeshift.jpg" alt="源直播TV 时移回看功能：后退 15 秒并显示距直播时间" width="540"> |
+| <img src="docs/images/live-ijk.jpg" alt="源直播TV 使用 IJKplayer 内核播放直播，底部显示 IJK 徽标" width="420"> | <img src="docs/images/timeshift.jpg" alt="源直播TV 时移回看功能：后退 15 秒并显示距直播时间" width="420"> |
 | **选台抽屉 · 分组与多线路** | **全部频道 · 真实台标网格** |
-| <img src="docs/images/drawer.jpg" alt="源直播TV 选台抽屉：左侧频道分组，右侧当前频道卡与带台标的频道列表" width="540"> | <img src="docs/images/channels.jpg" alt="源直播TV 全部频道页面：央视、卫视等分组与真实台标" width="540"> |
+| <img src="docs/images/drawer.jpg" alt="源直播TV 选台抽屉：左侧频道分组，右侧当前频道卡与带台标的频道列表" width="420"> | <img src="docs/images/channels.jpg" alt="源直播TV 全部频道页面：央视、卫视等分组与真实台标" width="420"> |
 | **局域网推送 · 扫码上传直播源** | **手机端推送页面** |
-| <img src="docs/images/push.jpg" alt="源直播TV 局域网推送页：二维码与访问地址，手机上传 M3U/TXT 直播源" width="540"> | <img src="docs/images/phone-push.jpg" alt="手机浏览器打开的源直播TV 推送页面，可填写订阅地址或上传文件" width="540"> |
+| <img src="docs/images/push.jpg" alt="源直播TV 局域网推送页：二维码与访问地址，手机上传 M3U/TXT 直播源" width="420"> | <img src="docs/images/phone-push.jpg" alt="手机浏览器打开的源直播TV 推送页面，可填写订阅地址或上传文件" width="420"> |
 | **设置 · 订阅源与节目单** | **播放中菜单 · 线路 / 解码 / 画面比例** |
-| <img src="docs/images/settings.jpg" alt="源直播TV 设置页面：订阅源管理、节目单地址、刷新策略" width="540"> | <img src="docs/images/menu.jpg" alt="源直播TV 播放菜单：切换线路、播放解码、画面比例、其他设置" width="540"> |
+| <img src="docs/images/settings.jpg" alt="源直播TV 设置页面：订阅源管理、节目单地址、刷新策略" width="420"> | <img src="docs/images/menu.jpg" alt="源直播TV 播放菜单：切换线路、播放解码、画面比例、其他设置" width="420"> |
 
 > 截图取自实机（小米电视 / Android 11 & 14 / armeabi-v7a 32 位 / 1920×1080）。
 
