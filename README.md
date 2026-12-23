@@ -13,7 +13,7 @@
 [![Last Commit](https://img.shields.io/github/last-commit/mtvtopcom/yuan-iptv)](https://github.com/mtvtopcom/yuan-iptv/commits/main)
 [![Issues](https://img.shields.io/github/issues/mtvtopcom/yuan-iptv)](https://github.com/mtvtopcom/yuan-iptv/issues)
 
-**源直播TV（YuanZhiBoTV）** 是一个用 **Kotlin + Jetpack Compose** 编写的纯 TV 端直播软件：横屏 1920×1080，完整支持遥控器方向键 / OK / 返回键操作。应用**不内置任何直播源**，所有频道都来自你自行导入的 M3U、M3U8 或 TXT 订阅地址 / 本地文件；界面清爽、无广告、无账号、无遥测，适合家里的小米电视、运营商机顶盒、老款 32 位安卓电视与电视盒子使用。
+**源直播TV（YuanZhiBoTV）** 是一个用 **Kotlin + Jetpack Compose** 编写的纯 TV 端直播软件：横屏 1920×1080，完整支持遥控器方向键 / OK / 返回键操作。首次启动仅预置一个可删除的公开示例源「精选直播源」，所有频道都来自订阅播放列表（可自行导入 / 替换 M3U、M3U8、TXT 地址或本地文件），应用不托管任何直播内容；界面清爽、无广告、无账号、无遥测，适合家里的小米电视、运营商机顶盒、老款 32 位安卓电视与电视盒子使用。
 
 **English overview:** YuanZhiBoTV is an open-source IPTV live player for Android TV and TV boxes. It imports M3U / M3U8 / TXT / PLS / XSPF / ASX playlists, displays XMLTV EPG, real channel logos, supports timeshift rewind and fast-forward, dual playback cores (AndroidX Media3 ExoPlayer with IJKplayer fallback), LAN QR-code playlist push, and runs smoothly on 32-bit `armeabi-v7a` Android TVs (Android 6.0+).
 
@@ -157,11 +157,12 @@ adb shell am start -n com.hongtv.tv/.MainActivity
 
 **首次使用**
 1. 首次启动会显示「使用须知」，同意后进入首页；
-2. 导入直播源（三选一）：
+2. 首次会自动创建一个可删除的公开示例订阅源「**精选直播源**」（公开 Free-TV IPTV 列表，仅作演示，不保证长期可用）。建议在「设置 → 订阅源与节目单 → 订阅源」中删除或替换为自己的源；
+3. 导入直播源（三选一）：
    - 首页「**推送**」用手机扫码上传地址 / 文件；
    - 「**设置 → 订阅源与节目单 → 订阅源**」添加 M3U/TXT 地址或本地文件；
    - 设置「EPG 节目单地址」填写 XMLTV 地址（可选）；
-3. 回到首页点「**进入直播**」，或到「全部频道」选台。
+4. 回到首页点「**进入直播**」，或到「全部频道」选台。
 
 > ⚠️ APK 为 **debug 签名**构建，适合个人测试与家庭使用；如需长期分发请自行使用正式签名重新构建。
 
@@ -331,7 +332,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 <details>
 <summary><b>9. 软件自带直播源吗？能装到手机 / 平板上吗？</b></summary>
 
-不带任何直播源，所有频道由用户自行导入；请使用合法合规的直播源。应用仅面向横屏 TV 与遥控器设计，手机 / 平板虽可安装但不保证布局与触控体验。
+首次启动会预置一个可删除的公开示例源「精选直播源」（指向公开的 Free-TV IPTV 播放列表，仅用于首次体验，不保证可用性与内容合规）；除此之外不内置任何直播源，建议在订阅源管理中删除示例源并导入你自行准备的合法订阅源。应用仅面向横屏 TV 与遥控器设计，手机 / 平板虽可安装但不保证布局与触控体验。
 </details>
 
 ---
@@ -375,7 +376,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## ⚖️ 免责声明
 
-1. 本项目**不提供、不内置、不存储任何直播源或受版权保护的音视频内容**，所有播放地址均来自用户自行导入；
+1. 本项目**不托管、不存储、不保证任何直播源或受版权保护的音视频内容**；除首次启动预置的可删除公开示例播放列表地址外，所有播放地址均由用户自行导入；
 2. 请确保你导入的直播源合法合规，并遵守当地法律法规与版权规定；
 3. 软件按「现状」提供，不保证所有设备、所有直播源均可播放；因使用本软件产生的任何后果由使用者自行承担；
 4. 如你是版权方并认为本仓库内容侵犯了你的权益，请通过 Issue 联系删除。
