@@ -1,0 +1,2 @@
+-keep class tv.danmaku.ijk.media.** { *; }
+-dontwarn tv.danmaku.ijk.media.**

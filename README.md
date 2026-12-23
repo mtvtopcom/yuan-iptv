@@ -1,0 +1,389 @@
+# 源直播TV · YuanZhiBoTV
+
+> **面向 Android TV / 电视盒子的开源 IPTV 直播播放器** —— 支持 **M3U / M3U8 / TXT** 等多种直播源导入、**EPG 节目单**、**真实台标**、**时移回看**、**Media3 + IJK 双播放内核**、**局域网扫码推送**，并针对 **32 位老电视**深度优化。
+
+[![Platform](https://img.shields.io/badge/Platform-Android%20TV%20%7C%20TV%20Box-3DDC84?logo=android&logoColor=white)](#)
+[![Android](https://img.shields.io/badge/Android-6.0%2B%20(API%2023%2B)-blue)](#)
+[![ABI](https://img.shields.io/badge/ABI-armeabi--v7a%20%7C%20arm64--v8a-orange)](#)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?logo=kotlin&logoColor=white)](#)
+[![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose%20Material3-4285F4)](#)
+[![Media3](https://img.shields.io/badge/Player-Media3%201.5.1%20%2B%20IJKplayer-ff69b4)](#)
+[![Release](https://img.shields.io/github/v/release/mtvtopcom/yuan-iptv?include_prereleases&label=release&color=brightgreen)](https://github.com/mtvtopcom/yuan-iptv/releases)
+[![Stars](https://img.shields.io/github/stars/mtvtopcom/yuan-iptv?style=flat&logo=github)](https://github.com/mtvtopcom/yuan-iptv/stargazers)
+[![Last Commit](https://img.shields.io/github/last-commit/mtvtopcom/yuan-iptv)](https://github.com/mtvtopcom/yuan-iptv/commits/main)
+[![Issues](https://img.shields.io/github/issues/mtvtopcom/yuan-iptv)](https://github.com/mtvtopcom/yuan-iptv/issues)
+
+**源直播TV（YuanZhiBoTV）** 是一个用 **Kotlin + Jetpack Compose** 编写的纯 TV 端直播软件：横屏 1920×1080，完整支持遥控器方向键 / OK / 返回键操作。应用**不内置任何直播源**，所有频道都来自你自行导入的 M3U、M3U8 或 TXT 订阅地址 / 本地文件；界面清爽、无广告、无账号、无遥测，适合家里的小米电视、运营商机顶盒、老款 32 位安卓电视与电视盒子使用。
+
+**English overview:** YuanZhiBoTV is an open-source IPTV live player for Android TV and TV boxes. It imports M3U / M3U8 / TXT / PLS / XSPF / ASX playlists, displays XMLTV EPG, real channel logos, supports timeshift rewind and fast-forward, dual playback cores (AndroidX Media3 ExoPlayer with IJKplayer fallback), LAN QR-code playlist push, and runs smoothly on 32-bit `armeabi-v7a` Android TVs (Android 6.0+).
+
+---
+
+## 📸 界面预览
+
+| 首页 · 直播开始与最近观看 | 直播播放 · 底部信息栏（Media3） |
+| :---: | :---: |
+| <img src="docs/images/home.jpg" alt="源直播TV 首页：订阅源切换、从直播开始、最近观看与导航" width="540"> | <img src="docs/images/live.jpg" alt="源直播TV 直播播放画面：台标、频道号、线路、画质、声道、码率、实时速率与播放内核" width="540"> |
+| **双内核兜底 · IJKplayer 实播** | **时移回看 · 后退 15 秒** |
+| <img src="docs/images/live-ijk.jpg" alt="源直播TV 使用 IJKplayer 内核播放直播，底部显示 IJK 徽标" width="540"> | <img src="docs/images/timeshift.jpg" alt="源直播TV 时移回看功能：后退 15 秒并显示距直播时间" width="540"> |
+| **选台抽屉 · 分组与多线路** | **全部频道 · 真实台标网格** |
+| <img src="docs/images/drawer.jpg" alt="源直播TV 选台抽屉：左侧频道分组，右侧当前频道卡与带台标的频道列表" width="540"> | <img src="docs/images/channels.jpg" alt="源直播TV 全部频道页面：央视、卫视等分组与真实台标" width="540"> |
+| **局域网推送 · 扫码上传直播源** | **手机端推送页面** |
+| <img src="docs/images/push.jpg" alt="源直播TV 局域网推送页：二维码与访问地址，手机上传 M3U/TXT 直播源" width="540"> | <img src="docs/images/phone-push.jpg" alt="手机浏览器打开的源直播TV 推送页面，可填写订阅地址或上传文件" width="540"> |
+| **设置 · 订阅源与节目单** | **播放中菜单 · 线路 / 解码 / 画面比例** |
+| <img src="docs/images/settings.jpg" alt="源直播TV 设置页面：订阅源管理、节目单地址、刷新策略" width="540"> | <img src="docs/images/menu.jpg" alt="源直播TV 播放菜单：切换线路、播放解码、画面比例、其他设置" width="540"> |
+
+> 截图取自实机（小米电视 / Android 11 & 14 / armeabi-v7a 32 位 / 1920×1080）。
+
+---
+
+## ✨ 功能特性
+
+### 📺 直播播放：双内核 + 自动兜底
+- **Media3（ExoPlayer）默认内核**：对 HLS（`.m3u8`）、HTTPS 直播流兼容性好、起播快。
+- **IJKplayer 兜底内核**：集成 **FFmpeg 4.0 + OpenSSL 1.1.1w** 单 so 版本，支持 HTTP / HTTPS、FLV 与非常规流；Media3 解析或播放失败时自动降级到 IJK。
+- **三种内核模式**：自动（AUTO）/ 仅 Media3 / 仅 IJK，可在播放菜单或设置中随时切换。
+- **多线路智能选线**：同一频道多条线路自动轮询；**记住每个频道上次播放成功的线路**，下次进入直接命中；全部线路失败的频道会**记住死台结果（24 小时）**，避免反复尝试。
+- **弱网 / 弱线自愈**：针对直播流特性采用「**持续缓冲 + 播放位置不推进**」双条件判定（连续 12 秒才触发），不会误杀正常播放；自动重连、降级或换线；对 `ERROR_CODE_BEHIND_LIVE_WINDOW` 自动回到直播边缘。
+- **无源自动换台**：当前频道所有线路都不可用时，自动跳到同一分组的下一台；整组都无可用源时停止并给出提示，不会无限死循环。
+- **时移回看**：Media3 直播窗口内可后退 / 前进 15 秒（需源支持）；快进到当前直播边缘自动回直播，不卡死。
+- **播放信息栏**：起播 / 换台显示三行信息 —— 频道号、频道名、线路 x/y、清晰度（FHD/HD）、声道、码率、实时速率、播放内核徽标；当前节目进度与剩余时间；下一档节目预告。找到有效源开始播放 2 秒后自动收起，找源期间保持可见。
+- **画面比例**：适应 / 填充 / 4:3 / 16:9 / 裁剪（ZOOM）可选。
+
+### 🗂️ 订阅源与播放列表：不止 M3U
+导入时按**内容自动识别格式**，不看扩展名，无需手动选类型：
+
+| 格式 | 说明 |
+| --- | --- |
+| **M3U / M3U8** | 支持 `#EXTINF` 属性（`tvg-name` / `tvg-logo` / `group-title`）、`#EXTGRP`、`#EXTVLCOPT`（User-Agent / Referer）、`url\|Header=...`；同名频道自动合并为多线路 |
+| **TXT** | 纯 URL 列表；`频道名,播放地址`；`频道名 播放地址`；制表符 / 竖线分隔；`分组,频道名,地址`；`序号,频道名,地址`；带 `#EXTINF` 的 TXT |
+| **PLS** | `[playlist]` `FileN=` / `TitleN=` |
+| **XSPF** | `<track><location>` / `<title>` |
+| **ASX** | `<entry><ref href>` / `<title>` |
+| **单条流地址** | 直接填一条 http(s) 直播流也能作为单个频道导入 |
+
+- **编码自动识别**：UTF-8 严格解码失败时自动回退 **GB18030（GBK）**，国内 TXT 源中文台名不乱码。
+- **同名合并多线路**：不同分组/重复出现的同名频道合并线路，并保留一条线路列表。
+- **订阅源管理**：可添加多个订阅源、一键切换当前源、刷新、删除；远程源按周期自动刷新（默认 1 小时），也可手动刷新。
+- **本地文件源**：手机推送上传的播放列表保存到应用私有目录，离线可用。
+
+**TXT 直播源示例：**
+
+```text
+# 频道名,播放地址
+CCTV-1 综合,http://example.com/live/cctv1.m3u8
+浙江卫视 http://example.com/live/zhejiang.flv
+
+# 分组,频道名,播放地址
+央视,CCTV-2 财经,http://example.com/live/cctv2.m3u8
+
+# 纯 URL 列表（自动用地址末段命名）
+http://example.com/live/cctv5.m3u8
+```
+
+### 📅 EPG 电子节目单（XMLTV）
+- 设置「EPG 节目单地址」后自动加载 **XMLTV `.xml` / `.xml.gz`**。
+- 在直播信息栏、频道卡片、最近观看、选台抽屉展示**当前节目 / 下一档节目 / 进度条 / 剩余时间**。
+- 支持一键立即刷新、关闭节目单显示。
+
+### 🖼️ 电视台标：6000+ 标准台名别名归一
+- 优先按**标准台名**匹配公开台标库，再回退到订阅源自带的 `tvg-logo`，最后显示台名首字色块占位。
+- 内置约 **6239 个标准台名 + 8228 条别名**（央视、卫视、地方台、港澳台、境外华语及冷门频道）。
+- 自动剔除 `-HD / 高清 / 超清 / 50-FPS / HEVC / IPV4` 等后缀，`CCTV-1 综合`、`CCTV-4 中文国际（欧）`、`上海东方卫视`、`TVB Plus` 等都能命中对应台标。
+- 台标源默认使用 GitHub 原始文件，**GitHub → Gitee → 上游** 多 host 自动轮换；支持自定义台标源模板（`{name}` / `{name|uppercase}` / `{name|lowercase}`）。
+- 台标加载失败自动回退，不崩溃、不白块；「显示台标」可一键关闭。
+
+### 🎛️ 选台、收藏与最近观看
+- **选台抽屉**：播放中按 OK 呼出；左侧「收藏 / 最近观看 / 全部分组」，右侧当前频道卡 + 频道列表；打开即定位当前频道与当前分组。
+- **全部频道页**：分组胶囊横滑切换，三列频道卡片网格，显示真实台标、频道号、线路数角标、当前节目。
+- **收藏**：播放菜单键或频道卡片收藏 / 取消收藏。
+- **最近观看（每源独立）**：
+  - 同一频道**单次连续正常播放满 5 分钟**才记录；缓冲、无画面、报错、退到后台的时间都不计入；切台或退出直播页重新计时 —— **快速切台不会污染最近观看**。
+  - 最近观看按订阅源**独立保存**，切换源互不影响，删除源同步清理。
+  - 首页「直播开始」卡片：有最近观看记录时，**卡片内小窗自动播放**最新一台（有声），点小窗或「进入直播」直接全屏播放该台；没有记录时保持默认引导，不自动播放。
+- **数字键选台**：播放中按数字键直接输入频道号跳转。
+- **菜单键**：线路切换、播放解码、画面比例、收藏、其他设置（含退出应用）；出错时重试当前频道。
+
+### 📡 局域网扫码推送：手机把直播源推给电视
+- 电视首页打开「**推送**」，显示二维码与 `http://<电视IP>:10592`（端口被占用时自动顺延）。
+- 手机或电脑只需连接**同一个 Wi-Fi**，扫码或输入地址打开推送网页（适配手机浏览器）：
+  - 粘贴 **M3U / M3U8 订阅地址**；
+  - 上传本地 **`.m3u` / `.m3u8` / `.txt` / `.pls` / `.xspf` / `.asx`** 文件（文件在手机浏览器本地读取，不会上传外网）；
+  - 或直接粘贴播放列表文本。
+- 提交后电视自动新增订阅源、设为当前源并加载频道，显示分组数与频道数。
+- 推送页打开期间，电视会向同网段周期发送 UDP 小包，改善部分路由器 / 手机下「电视 IP 的 ARP 解析失败导致手机打不开推送页」的问题。
+- 服务**仅在推送页打开时监听局域网络**，离开页面立即关闭；**无密码鉴权，仅供家庭局域网使用**。
+
+### 🎨 界面与外观
+- **浅色 / 深色 / 跟随系统** 三套主题；浅色为默认风格。
+- **界面大小**：小 / 标准 / 大，整机缩放适配不同尺寸电视。
+- **启动页**：打开应用直接进入首页或直播。
+- **显示选项**：显示台标、优先使用标准台标库、台标源地址、显示频道详情、节目单常显、频道号与台标一起显示、经典/紧凑列表样式、显示时钟等。
+- 遥控焦点框清晰可见（选中项蓝底白边、聚焦项高对比描边），所有页面无需触摸即可操作。
+
+### ⌨️ 遥控与手势（可自定义）
+- 播放中 **上 / 下**：上一频道 / 下一频道（可配置为上一分组 / 下一分组 / 无操作）。
+- 播放中 **左 / 右**：默认 **上一个源 / 下一个源**（可改回 **时移回看 -15s / +15s** 或换分组）。
+- **返回键**：
+  - 播放页：有菜单 / 抽屉 / 数字输入时先关闭；无面板时提示「**再按一次返回首页**」，2 秒内再按回到首页。
+  - 首页：提示「**再按一次退出应用**」，2 秒内再按退出。
+- **跨分组换台**：到分组头 / 尾后可从另一端继续循环（按配置）。
+- 完整键位见下方 [遥控器操作](#-遥控器操作)。
+
+### 🛡️ 稳定性设计
+- 原生库（IJK）释放放在后台线程，避免播放内核 reset 阻塞主线程造成 ANR。
+- 直播「双条件」卡顿判定替代单看进度 / 缓冲标志的看门狗，正常播放不误切，弱线卡住能自动恢复。
+- 切源 / 添加源失败时清空旧源频道，不残留旧数据；并发加载带请求序号避免旧请求覆盖新源。
+- 死台与线路记忆均带 TTL 或版本迁移；切换源、重试、手动换台可重置自动跳过计数。
+- 全流程聚焦请求带重试与窗口焦点等待，Dialog 弹窗在低端电视也能正确获取初始焦点。
+
+---
+
+## 📥 下载与安装
+
+前往 **[Releases](https://github.com/mtvtopcom/yuan-iptv/releases/latest)** 下载最新 APK（`YuanZhiBoTV-v1.0.0-debug.apk`，约 33 MB，含 `armeabi-v7a` + `arm64-v8a`）。
+
+**方式一：U 盘 / 电视应用安装器**
+1. 下载 APK 拷贝到 U 盘，插入电视；
+2. 用电视文件管理器打开安装（需在系统设置里允许「安装未知来源应用」）。
+
+**方式二：adb 安装**
+
+```bash
+adb connect <电视IP>:5555
+adb install -r YuanZhiBoTV-v1.0.0-debug.apk
+adb shell am start -n com.hongtv.tv/.MainActivity
+```
+
+**首次使用**
+1. 首次启动会显示「使用须知」，同意后进入首页；
+2. 导入直播源（三选一）：
+   - 首页「**推送**」用手机扫码上传地址 / 文件；
+   - 「**设置 → 订阅源与节目单 → 订阅源**」添加 M3U/TXT 地址或本地文件；
+   - 设置「EPG 节目单地址」填写 XMLTV 地址（可选）；
+3. 回到首页点「**进入直播**」，或到「全部频道」选台。
+
+> ⚠️ APK 为 **debug 签名**构建，适合个人测试与家庭使用；如需长期分发请自行使用正式签名重新构建。
+
+---
+
+## 🎮 遥控器操作
+
+| 场景 | 按键 | 功能 |
+| --- | --- | --- |
+| 所有页面 | 方向键 / OK | 移动焦点 / 确认 |
+| 直播播放 | 上 / 下 | 上一频道 / 下一频道 |
+| 直播播放 | 左 / 右 | 默认：上一个源 / 下一个源（可在设置改为时移回看 ±15 秒或换分组） |
+| 直播播放 | OK | 打开选台抽屉（当前频道 + 分组列表） |
+| 直播播放 | 菜单键 | 线路 / 解码 / 画面比例 / 收藏 / 其他设置 |
+| 直播播放 | 数字键 | 输入频道号直接跳台 |
+| 直播播放 | 返回键 | 先关面板；无面板时提示「再按一次返回首页」，2 秒内再按回首页 |
+| 首页 | 返回键 | 提示「再按一次退出应用」，2 秒内再按退出 |
+
+> 上 / 下 / 左 / 右键的实际行为可在「设置 → 遥控与手势」中逐项修改。
+
+---
+
+## 🔧 从源码构建
+
+**环境要求**：JDK 17、Android SDK Platform 35、Android SDK Build-Tools 36；Gradle Wrapper 8.11.1（仓库已自带）。
+
+```bash
+git clone https://github.com/mtvtopcom/yuan-iptv.git
+cd yuan-iptv/tvapp
+# 如本机 SDK 不在默认路径，编辑 local.properties（已加入 .gitignore）：
+# sdk.dir=/path/to/Android/sdk
+./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+- 工程：`tvapp/`（包名 `com.hongtv.tv`，应用名「源直播TV」）
+- `minSdk 23`，`targetSdk 34`，`compileSdk 35`
+- 打出的 APK 同时包含 `armeabi-v7a`（32 位）与 `arm64-v8a`
+- 仓库自带 IJKplayer 的 `ijkplayer-java-0.8.9.jar` 和两个 ABI 的 `libijkplayer.so`，无需额外编译 native 库
+
+---
+
+## 📁 项目结构
+
+```text
+.
+├── README.md                     # 项目介绍（当前文件）
+├── tvapp/                        # Android TV 工程（Kotlin + Compose）
+│   ├── app/src/main/java/com/hongtv/tv/
+│   │   ├── MainActivity.kt       # 单 Activity + 沉浸全屏 + 保持亮屏
+│   │   ├── AppRoot.kt            # 页面路由与全局提示
+│   │   ├── AppViewModel.kt       # 订阅源 / 频道 / 收藏 / 最近观看 / EPG 的唯一状态源
+│   │   ├── data/
+│   │   │   ├── Models.kt         # Channel / StreamLine / Subscription / EpgProgram
+│   │   │   ├── M3uParser.kt      # M3U / M3U8 / TXT / PLS / XSPF / ASX 通用解析
+│   │   │   ├── TextCodec.kt      # UTF-8 / GB18030 自动解码
+│   │   │   ├── EpgParser.kt      # XMLTV（.xml / .xml.gz）
+│   │   │   ├── EpgUtil.kt        # 当前 / 下一档节目选择
+│   │   │   ├── LogoResolver.kt   # 台名归一 + 别名表匹配台标
+│   │   │   └── SettingsStore.kt  # 设置模型与持久化
+│   │   ├── player/
+│   │   │   └── LivePlayerController.kt  # Media3 + IJK 编排、降级、重连、线路记忆
+│   │   ├── push/
+│   │   │   └── PushServer.kt     # 局域网 HTTP 推送服务 + 手机端页面
+│   │   └── ui/
+│   │       ├── LiveScreen.kt     # 播放画面、信息栏、选台抽屉、播放菜单
+│   │       ├── HomeScreen.kt     # 首页（直播开始小窗、导航、最近观看）
+│   │       ├── ChannelsScreen.kt # 全部频道
+│   │       ├── SettingsScreen.kt # 设置（5 大分类）
+│   │       ├── PushScreen.kt     # 扫码推送页
+│   │       ├── Components.kt     # TvCard / TvPill / ChannelLogo / 源切换弹窗
+│   │       ├── FocusUtils.kt     # 遥控焦点可靠请求工具
+│   │       ├── LiveVideoSurface.kt # 全屏 / 小窗共用播放视图
+│   │       └── theme/Theme.kt    # 浅色 / 深色主题与缩放
+│   ├── app/src/main/assets/channel_alias.json  # 标准台名 + 别名表
+│   ├── app/src/main/jniLibs/     # armeabi-v7a / arm64-v8a 的 libijkplayer.so
+│   ├── app/libs/                 # ijkplayer-java jar
+│   ├── tools/gen_channel_alias.py # 台标别名表生成脚本
+│   ├── screenshots/              # 开发过程实机截图
+│   └── README.md                 # 完整开发记录与问题修复笔记
+├── docs/
+│   ├── 架构设计-内核-数据模型-模块-路由.md
+│   ├── IJK许可证合规核查.md
+│   ├── 千寻TV遥控操作记录.md
+│   └── images/                   # README 展示图
+├── screenshots/                  # 早期界面截图
+└── .gitignore
+```
+
+---
+
+## 🧱 技术栈
+
+| 分类 | 选型 |
+| --- | --- |
+| 语言 / UI | Kotlin 2.1.0、Jetpack Compose（BOM 2025.06.00，Material3）、单 Activity |
+| 播放内核 | AndroidX **Media3 1.5.1**（ExoPlayer + HLS）、**IJKplayer 0.8.9-beta**（FFmpeg 4.0 + OpenSSL 1.1.1w，单 so） |
+| 图片 / 二维码 | Coil 2.7.0（台标）、ZXing core 3.5.3（推送二维码） |
+| 数据持久化 | SharedPreferences + JSON 文件缓存（`files/channels_<subId>.json`） |
+| 网络 | `HttpURLConnection`（订阅拉取 / EPG 下载）、内置 `ServerSocket` HTTP 推送服务、UDP 邻居通告 |
+| 目标设备 | Android TV / 电视盒子，Android 6.0+，`armeabi-v7a` 32 位优先，兼容 `arm64-v8a` |
+
+---
+
+## ❓ 常见问题（FAQ）
+
+<details>
+<summary><b>1. 老款 32 位安卓电视能用吗？</b></summary>
+
+可以。应用同时打包 `armeabi-v7a` 与 `arm64-v8a`，优先适配 32 位电视（如小米电视 Android 11 / Android 14 的 32 位系统），原生 IJK 库在 32 位设备上实测可正常播放 HTTP 与 HTTPS 直播流。最低要求 Android 6.0（API 23）。
+</details>
+
+<details>
+<summary><b>2. 支持 TXT 直播源吗？怎么导入？</b></summary>
+
+支持。以下方式都可以导入 TXT / M3U / M3U8 / PLS / XSPF / ASX：
+- 首页「**推送**」扫码后用手机上传 `.txt` 文件或粘贴订阅地址；
+- 设置 → 订阅源与节目单 → 订阅源 → 添加源，填写 http(s) 地址；
+- TXT 可以是纯 URL、`频道名,地址`、空格 / Tab / `|` 分隔、`分组,频道名,地址` 等常见写法，UTF-8 与 GBK 编码都能识别。
+</details>
+
+<details>
+<summary><b>3. 导入直播源后没有频道 / 提示无效？</b></summary>
+
+- 确认地址能在电脑 / 手机上直接打开，返回的是 M3U、M3U8 或包含 http(s) 播放地址的文本；
+- 纯说明文字、空文件或只有注释的内容会被判定为无效并提示错误原因；
+- 远程订阅源加载失败时请检查电视网络与地址是否失效；国外地址可能被网络环境拦截。
+</details>
+
+<details>
+<summary><b>4. 手机扫码提示「无法打开页面」？</b></summary>
+
+- 确认手机与电视连接**同一个 Wi-Fi**，关闭手机流量 / VPN / 代理；
+- 不要用会自动把 `http://` 升级成 `https://` 的扫码方式，改用手机浏览器手动输入电视上显示的 `http://<电视IP>:10592`（不要加 s）；
+- 确认电视仍停留在「推送」页面（离开页面服务就会关闭）；
+- 若路由器 / 手机出现过 ARP 解析异常，回到推送页等几秒（应用会主动向同网段发送 UDP 通告）后再刷新；也可重启手机 Wi-Fi 重试。
+</details>
+
+<details>
+<summary><b>5. 直播播放卡顿、画面停住或频繁换线？</b></summary>
+
+- 应用采用「持续缓冲 + 播放位置不推进超过 12 秒」双条件判定弱线，并自动重连 / 降级 IJK / 换线；
+- 如果某个源本身不稳定，建议在播放菜单手动切换线路，或更换更优质的订阅源；
+- 播放内核可在「设置 → 播放 → 播放内核」或播放菜单里切换：自动 / Media3 / IJK。
+</details>
+
+<details>
+<summary><b>6. 台标不显示或显示首字色块？</b></summary>
+
+- 检查「设置 → 选台与频道列表 → 显示台标」是否开启，「优先使用标准台标库」是否开启；
+- 台标库需要访问 GitHub / Gitee，若电视网络无法访问这些域名会回退到订阅源 `tvg-logo` 或首字色块；
+- 在「台标源地址」可填写自建 / 可访问的台标模板（支持 `{name}`、`{name|uppercase}`、`{name|lowercase}`）。
+</details>
+
+<details>
+<summary><b>7. 怎么时移回看？为什么左右键在换源？</b></summary>
+
+默认左右键是上一个源 / 下一个源（更常用）。到「设置 → 遥控与手势」把左键 / 右键改为「时移回看 -15 秒 / 前进 15 秒」即可；时移需要当前频道为 Media3 播放且源本身支持回看窗口。快进到直播边缘会自动回到直播。
+</details>
+
+<details>
+<summary><b>8. 最近观看里为什么没有刚看过的台？</b></summary>
+
+最近观看需要同一频道**单次连续正常播放满 5 分钟**才会记录（缓冲、出错、退后台不计时），切换频道或退出直播页会重新计时。这样快速切台不会留下大量无效记录。最近观看按订阅源独立保存，切换源后看到的是该源自己的记录。
+</details>
+
+<details>
+<summary><b>9. 软件自带直播源吗？能装到手机 / 平板上吗？</b></summary>
+
+不带任何直播源，所有频道由用户自行导入；请使用合法合规的直播源。应用仅面向横屏 TV 与遥控器设计，手机 / 平板虽可安装但不保证布局与触控体验。
+</details>
+
+---
+
+## ⚠️ 已知限制
+
+- 「节目单」独立页、搜索页、多屏同播、关于页目前为 TV 导航占位入口（核心的频道 EPG 展示、选台、播放闭环已完整）；
+- 订阅源格式支持 M3U / M3U8 / TXT / PLS / XSPF / ASX，暂不支持 Xtream Codes、Stalker Portal、WebDAV；
+- EPG 仅支持 XMLTV（`.xml` / `.xml.gz`）；
+- 推送服务无鉴权、明文 HTTP，仅适合家庭局域网临时使用，不适合暴露在公共网络；
+- 目前为 debug 签名构建；未实现字幕、清晰度切换、投屏与代理设置。
+- 更多开发细节、修复记录与验证数据见 [`tvapp/README.md`](tvapp/README.md)。
+
+---
+
+## 📚 文档
+
+- [架构设计：播放内核、数据模型、模块与路由](docs/架构设计-内核-数据模型-模块-路由.md)
+- [IJK 播放内核许可证合规核查](docs/IJK许可证合规核查.md)
+- [千寻 TV 遥控操作学习记录](docs/千寻TV遥控操作记录.md)
+- [完整开发日志与问题修复记录](tvapp/README.md)
+
+---
+
+## 📄 第三方组件与许可
+
+本项目为独立实现，参考了 [mytv-android](https://github.com/mytv-android/mytv-android) 在 TV 端的信息架构与交互思路（未包含其源码与资源）。使用的第三方组件版权归各自作者所有：
+
+| 组件 | 用途 | 许可证 |
+| --- | --- | --- |
+| AndroidX Media3 / ExoPlayer | 默认播放内核（HLS / HTTP） | Apache-2.0 |
+| [debugly/ijkplayer](https://github.com/debugly/ijkplayer)（fork of bilibili/ijkplayer） | IJK 兜底播放内核 | 上游声明 LGPL-2.1+，仓库同时保留 GPL 许可文件（详见合规核查文档） |
+| FFmpeg 4.0 / OpenSSL 1.1.1w / SoundTouch 2.3.3 / libyuv | IJK 内置传递组件 | LGPL-2.1+ / OpenSSL & SSLeay / LGPL-2.1 / BSD-3-Clause |
+| Coil | 台标图片加载 | Apache-2.0 |
+| ZXing | 推送二维码生成 | Apache-2.0 |
+| [mtvtopcom/myTVlogo](https://github.com/mtvtopcom/myTVlogo) | 标准台标图片库（运行时远程拉取，不随仓库分发图片） | 上游 [mytv-android/myTVlogo](https://github.com/mytv-android/myTVlogo) 为 AGPL-3.0 |
+
+> 本仓库自身未声明开源许可证文件，代码与文档仅用于学习、研究与个人使用。**对外分发 APK（包括公开发布 Release）会触发 LGPL / AGPL 等第三方组件的相应义务**，请在分发前阅读 [IJK 许可证合规核查](docs/IJK许可证合规核查.md) 并补齐第三方声明、许可证全文与源码获取方式；商业使用或预装前请自行咨询法务。
+
+---
+
+## ⚖️ 免责声明
+
+1. 本项目**不提供、不内置、不存储任何直播源或受版权保护的音视频内容**，所有播放地址均来自用户自行导入；
+2. 请确保你导入的直播源合法合规，并遵守当地法律法规与版权规定；
+3. 软件按「现状」提供，不保证所有设备、所有直播源均可播放；因使用本软件产生的任何后果由使用者自行承担；
+4. 如你是版权方并认为本仓库内容侵犯了你的权益，请通过 Issue 联系删除。
+
+---
+
+## 🔎 搜索关键词
+
+Android TV IPTV 播放器 · 安卓电视直播软件 · 电视盒子直播 App · 开源 IPTV Player · M3U 直播源 · M3U8 订阅 · TXT 直播源导入 · M3U8 TXT 格式支持 · EPG 节目单 · XMLTV · 电视台标 · 时移回看 · 32 位电视直播 · armeabi-v7a · 老电视看直播 · 遥控器换台 · 局域网推送 · 二维码上传直播源 · Kotlin Jetpack Compose Android TV · Media3 ExoPlayer · IJKPlayer · 无广告直播软件
+
+如果这个项目对你有帮助，欢迎点一个 ⭐ **Star**，也欢迎提交 Issue 反馈兼容性与播放问题。
