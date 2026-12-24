@@ -22,6 +22,8 @@ import com.hongtv.tv.data.StreamLine
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.URI
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import tv.danmaku.ijk.media.player.IMediaPlayer
 import tv.danmaku.ijk.media.player.IjkMediaPlayer
@@ -73,6 +75,12 @@ class LivePlayerController(private val context: Context) {
     private var lastBuffered = 0L
     private var lastTick = 0L
     private var released = false
+    /** 应用退到后台/退出时暂停播放：不显示画面也不出声，回到前台后恢复 */
+    private var backgroundPaused = false
+
+    init {
+        activeControllers.add(this)
+    }
 
     /** 本次频道播放是否真正出过画面（仅日志/诊断用） */
     var everReadyInPlay: Boolean = false
@@ -98,12 +106,19 @@ class LivePlayerController(private val context: Context) {
     private var seekGraceUntilMs = 0L
     private var seekRecovered = false
 
-    private val timeoutRunnable = Runnable {
-        val g = generation
-        if (status.error != null || status.ready) return@Runnable
-        when (status.core) {
-            "MEDIA3" -> onCoreFailure(g, "MEDIA3", "连接超时")
-            "IJK" -> onCoreFailure(g, "IJK", "连接超时")
+    private val timeoutRunnable = object : Runnable {
+        override fun run() {
+            val g = generation
+            if (status.error != null || status.ready) return
+            if (backgroundPaused) {
+                // 退后台期间不计连接超时，回前台后继续计时
+                handler.postDelayed(this, 1000L)
+                return
+            }
+            when (status.core) {
+                "MEDIA3" -> onCoreFailure(g, "MEDIA3", "连接超时")
+                "IJK" -> onCoreFailure(g, "IJK", "连接超时")
+            }
         }
     }
 
@@ -174,6 +189,52 @@ class LivePlayerController(private val context: Context) {
         releaseMedia3()
         releaseIjk()
         status = PlaybackStatus(error = msg)
+    }
+
+    /**
+     * 应用退到后台（按 HOME、切到电视桌面、退出应用等）时立刻静音并暂停：
+     * Media3 用 playWhenReady=false，IJK 用 pause()；同时把音量临时置 0 保证即时无残留声音。
+     */
+    fun pauseForBackground() {
+        if (released) return
+        backgroundPaused = true
+        try {
+            media3?.let { p ->
+                p.volume = 0f
+                p.playWhenReady = false
+            }
+        } catch (_: Throwable) {
+        }
+        try {
+            ijk?.let { p ->
+                p.setVolume(0f, 0f)
+                p.pause()
+            }
+        } catch (_: Throwable) {
+        }
+        // 缓冲/卡顿计时复位，避免后台暂停后被误判为卡顿并自动换台
+        stallPos = -1L
+        stallSince = 0L
+        lastBuffering = false
+    }
+
+    /** 从后台回到前台：恢复音量与播放。 */
+    fun resumeAfterBackground() {
+        if (released || !backgroundPaused) return
+        backgroundPaused = false
+        applyVolume()
+        try {
+            media3?.let { p ->
+                if (!p.playWhenReady) p.playWhenReady = true
+            }
+        } catch (_: Throwable) {
+        }
+        try {
+            ijk?.let { p ->
+                if (!p.isPlaying) p.start()
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     fun updateSettings(newSettings: AppSettings) {
@@ -389,7 +450,7 @@ class LivePlayerController(private val context: Context) {
                             status = status.copy(ready = false, buffering = true, error = null)
                             p.seekToDefaultPosition()
                             p.prepare()
-                            p.playWhenReady = true
+                            p.playWhenReady = !backgroundPaused
                             armSeekGrace()
                             handler.postDelayed(timeoutRunnable, STARTUP_TIMEOUT_MS)
                             return
@@ -432,7 +493,7 @@ class LivePlayerController(private val context: Context) {
             media3 = p
             p.setMediaSource(DefaultMediaSourceFactory(factory).createMediaSource(MediaItem.fromUri(line.url)))
             p.prepare()
-            p.playWhenReady = true
+            p.playWhenReady = !backgroundPaused
             handler.postDelayed(timeoutRunnable, STARTUP_TIMEOUT_MS)
         } catch (e: Throwable) {
             onCoreFailure(g, "MEDIA3", e.message ?: "创建失败")
@@ -507,9 +568,11 @@ class LivePlayerController(private val context: Context) {
                 if (g != generation) return@setOnPreparedListener
                 // 已成功准备：取消“连接超时”，避免正常起播的流被超时误杀
                 handler.removeCallbacks(timeoutRunnable)
-                try {
-                    mp.start()
-                } catch (_: Throwable) {
+                if (!backgroundPaused) {
+                    try {
+                        mp.start()
+                    } catch (_: Throwable) {
+                    }
                 }
                 handler.removeCallbacks(ijkReadyFallback)
                 handler.postDelayed(ijkReadyFallback, 2500L)
@@ -702,7 +765,7 @@ class LivePlayerController(private val context: Context) {
      * 正常播放（buffering=false）一律不计时；一旦进入缓冲且 position 卡住超过阈值即自动重连换线。
      */
     private fun checkStall() {
-        if (released || !status.ready || status.error != null) return
+        if (released || backgroundPaused || !status.ready || status.error != null) return
         if (!status.buffering) {
             stallPos = -1L
             stallSince = 0L
@@ -784,6 +847,7 @@ class LivePlayerController(private val context: Context) {
 
     fun release() {
         released = true
+        activeControllers.remove(this)
         generation++
         handler.removeCallbacksAndMessages(null)
         releaseMedia3()
@@ -793,6 +857,18 @@ class LivePlayerController(private val context: Context) {
     }
 
     companion object {
+        /** 当前进程中存活的控制器，用于退出应用/应用退后台时统一静音释放 */
+        private val activeControllers: MutableSet<LivePlayerController> =
+            Collections.newSetFromMap(ConcurrentHashMap<LivePlayerController, Boolean>())
+
+        fun pauseAllForBackground() {
+            activeControllers.toList().forEach { runCatching { it.pauseForBackground() } }
+        }
+
+        fun releaseAll() {
+            activeControllers.toList().forEach { runCatching { it.release() } }
+        }
+
         private val IPV4_REGEX = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
         const val UA = "Mozilla/5.0 (Linux; Android TV) YuanZhiBoTV/1.0"
         // 旧 IJK 实例专用释放线程池：某个 reset 卡住也不会挡住后续释放，更不会占用主线程

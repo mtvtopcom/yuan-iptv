@@ -1,6 +1,5 @@
 package com.hongtv.tv
 
-import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +20,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hongtv.tv.ui.ChannelsScreen
+import com.hongtv.tv.ui.exitAppToHome
+import com.hongtv.tv.ui.findActivity
 import com.hongtv.tv.ui.DisclaimerScreen
 import com.hongtv.tv.ui.FavoritesScreen
 import com.hongtv.tv.ui.HomeScreen
@@ -71,7 +72,7 @@ fun AppRoot(vm: AppViewModel) {
             if (!vm.disclaimerAccepted) {
                 DisclaimerScreen(
                     onAccept = { vm.acceptDisclaimer() },
-                    onExit = { (context as? Activity)?.finish() }
+                    onExit = { exitAppToHome(context.findActivity()) }
                 )
             } else {
                 when (val s = screen) {
@@ -89,7 +90,7 @@ fun AppRoot(vm: AppViewModel) {
                             vm.markWatched(channel)
                             screen = AppScreen.Live
                         },
-                        onExitApp = { (context as? Activity)?.finish() }
+                        onExitApp = { exitAppToHome(context.findActivity()) }
                     )
 
                     AppScreen.Live -> LiveScreen(vm = vm, onBackHome = { screen = AppScreen.Home })

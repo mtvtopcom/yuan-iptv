@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -93,6 +94,9 @@ fun HomeScreen(
     var showSwitcher by remember { mutableStateOf(false) }
     var lastBackAt by remember { mutableStateOf(0L) }
     val enterFocus = remember { FocusRequester() }
+    // 首页显式指定上下左右去向，避免空间搜索把焦点落到第二张最近观看卡片或底部导航最右列
+    val firstRecentFocus = remember { FocusRequester() }
+    val liveNavFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         enterFocus.requestFocusWhenReady(attempts = 30)
     }
@@ -194,7 +198,12 @@ fun HomeScreen(
                                     text = "▶  进入直播",
                                     onClick = { onPlayChannel(latestRecent) },
                                     primary = true,
-                                    modifier = Modifier.focusRequester(enterFocus),
+                                    modifier = Modifier
+                                        .focusRequester(enterFocus)
+                                        .focusProperties {
+                                            down = firstRecentFocus
+                                            right = liveNavFocus
+                                        },
                                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
                                 )
                             }
@@ -232,7 +241,12 @@ fun HomeScreen(
                                 text = "▶  进入直播",
                                 onClick = onOpenLive,
                                 primary = true,
-                                modifier = Modifier.focusRequester(enterFocus),
+                                modifier = Modifier
+                                    .focusRequester(enterFocus)
+                                    .focusProperties {
+                                        down = if (hasRecent) firstRecentFocus else FocusRequester.Cancel
+                                        right = liveNavFocus
+                                    },
                                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
                             )
                         }
@@ -262,8 +276,11 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            rowItems.forEach { item ->
-                                NavCell(item = item, modifier = Modifier.weight(1f).fillMaxHeight())
+                            rowItems.forEachIndexed { colIndex, item ->
+                                val cellModifier = Modifier.weight(1f).fillMaxHeight().then(
+                                    if (rowIndex == 0 && colIndex == 0) Modifier.focusRequester(liveNavFocus) else Modifier
+                                )
+                                NavCell(item = item, modifier = cellModifier)
                             }
                         }
                         if (rowIndex < 2) Spacer(Modifier.height(10.dp))
@@ -291,12 +308,15 @@ fun HomeScreen(
                 )
             } else {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(recent, key = { it.id }) { ch ->
+                    itemsIndexed(recent, key = { _, ch -> ch.id }) { index, ch ->
                         RecentCard(
                             channel = ch,
                             program = if (vm.settings.showEpg) {
                                 vm.epg.programsFor(ch).currentAt(now)?.title
                             } else null,
+                            modifier = if (index == 0) {
+                                Modifier.focusRequester(firstRecentFocus).focusProperties { up = enterFocus }
+                            } else Modifier,
                             onClick = { onPlayChannel(ch) }
                         )
                     }
@@ -347,10 +367,15 @@ private fun NavCell(item: NavItem, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun RecentCard(channel: Channel, program: String?, onClick: () -> Unit) {
+private fun RecentCard(
+    channel: Channel,
+    program: String?,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
     TvCard(
-        modifier = Modifier.width(236.dp).height(64.dp),
+        modifier = modifier.width(236.dp).height(64.dp),
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         contentPadding = PaddingValues(9.dp)
@@ -396,6 +421,7 @@ private fun MiniLivePreview(
     DisposableEffect(controller) {
         onDispose { controller.release() }
     }
+    PlaybackLifecycleEffect(controller)
     LaunchedEffect(channel.id, vm.settings.playerCore, vm.settings.ijkSoftDecode) {
         controller.play(channel.lines, vm.savedLineIndex(channel), vm.settings)
     }

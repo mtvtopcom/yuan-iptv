@@ -1,6 +1,5 @@
 package com.hongtv.tv.ui
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,7 +35,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -66,7 +64,6 @@ fun TvCard(
     onClick: (() -> Unit)? = null,
     shape: Shape = RoundedCornerShape(16.dp),
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    animateScale: Boolean = true,
     background: Color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
     else MaterialTheme.colorScheme.surface,
     content: @Composable BoxScope.() -> Unit
@@ -75,10 +72,6 @@ fun TvCard(
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     // 无点击行为的容器卡片（如首页大引导卡）不参与焦点高亮，否则内部按钮聚焦时整卡也会亮蓝框
-    val scale by animateFloatAsState(
-        if (focused && interactive && animateScale) 1.035f else 1f,
-        label = "cardScale"
-    )
     val colors = MaterialTheme.colorScheme
     val borderColor = when {
         focused -> colors.primary
@@ -90,11 +83,8 @@ fun TvCard(
         selected -> 1.5.dp
         else -> 1.dp
     }
+    // 聚焦不缩放卡片：只加高对比边框，保证焦点框与卡片边界严格对齐（上下移动不出现大小/位置错位）
     var m = modifier
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
         .clip(shape)
         .background(background)
         .border(borderWidth, borderColor, shape)
@@ -120,7 +110,6 @@ fun TvPill(
 ) {
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
-    val scale by animateFloatAsState(if (focused) 1.05f else 1f, label = "pillScale")
     val colors = MaterialTheme.colorScheme
     val bg = when {
         primary -> colors.primary
@@ -142,10 +131,6 @@ fun TvPill(
     val shape = RoundedCornerShape(50)
     Box(
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .clip(shape)
             .background(bg)
             .border(if (focused) 3.dp else 1.dp, borderColor, shape)

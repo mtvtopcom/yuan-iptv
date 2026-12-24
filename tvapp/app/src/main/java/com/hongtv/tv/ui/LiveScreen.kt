@@ -1,8 +1,6 @@
 package com.hongtv.tv.ui
 
 import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.graphics.SurfaceTexture
 import android.view.TextureView
 import android.view.Surface
@@ -49,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -91,6 +90,8 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
             controller.release()
         }
     }
+    // 退到电视桌面/熄屏时暂停声音，回前台恢复
+    PlaybackLifecycleEffect(controller)
 
     val channel = vm.activeChannel
     val channels = vm.channels
@@ -115,7 +116,7 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
     var lastBackAt by remember { mutableLongStateOf(0L) }
 
     fun exitToDesktop() {
-        runCatching { context.findActivity()?.finish() }
+        exitAppToHome(context.findActivity())
     }
 
     fun resetAutoSkip() {
@@ -720,8 +721,8 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        if (groupAllTried) "按 OK 打开选台抽屉换组 · 按菜单键打开播放设置"
-                        else "按 OK 打开选台抽屉换台 · 按菜单键打开播放设置",
+                        if (groupAllTried) "按 OK 打开选台换组 · 按菜单键打开播放设置"
+                        else "按 OK 打开选台换台 · 按菜单键打开播放设置",
                         color = Color.White.copy(alpha = 0.85f),
                         fontSize = 13.sp
                     )
@@ -752,8 +753,8 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
                 onSelect = { ch -> switchTo(ch) }
             )
         }
-        // 抽屉打开时右上角时钟会被不透明抽屉遮挡一半，隐藏避免残字
-        if (settings.showLiveClock && !drawerOpen) {
+        // 选台浮层不覆盖右上角，时钟保持显示（浮层打开时提示当前仍在播放）
+        if (settings.showLiveClock) {
             Text(
                 "${formatDate(now)}  ${formatClock(now)}",
                 color = Color.White,
@@ -1029,7 +1030,6 @@ private fun ChannelDrawer(
     onDismiss: () -> Unit,
     onSelect: (Channel) -> Unit
 ) {
-    val colors = MaterialTheme.colorScheme
     val channels = vm.channels
     val favorites = vm.favorites
     val history = vm.history
@@ -1046,7 +1046,7 @@ private fun ChannelDrawer(
             else -> channels.filter { it.group == selected }
         }
     }
-    // 节目单展示按 30 秒粒度更新（调用方传入的 now 已按 30 秒对齐），避免每秒刷新触发抽屉/频道行重组
+    // 节目单展示按 30 秒粒度更新（调用方传入的 now 已按 30 秒对齐）
     val slowNow = now
     val targetIndex = list.indexOfFirst { it.id == current?.id }.let { if (it >= 0) it else 0 }
     val channelFocus = remember { FocusRequester() }
@@ -1054,40 +1054,60 @@ private fun ChannelDrawer(
         initialFirstVisibleItemIndex = (drawerGroups.indexOf(selected) - 1).coerceAtLeast(0)
     )
     val channelListState = rememberLazyListState()
-    // 只有首次打开抽屉、以及用户按 OK 选中某个分组时才把焦点交给右侧列表；
-    // 焦点在分组列上下移动时绝不抢焦点（否则快速移动会被反复拉回频道行）
+    // 首次打开 / 按 OK 选中分组时把焦点交给频道列表；在分组列上下移动只切换列表，绝不抢焦点
     var focusToListTicket by remember { mutableIntStateOf(0) }
-    var appliedFocusTicket by remember { mutableIntStateOf(-1) }
 
-    LaunchedEffect(selected, focusToListTicket, list.firstOrNull()?.id) {
-        val idx = drawerGroups.indexOf(selected)
-        if (idx >= 0) groupListState.scrollToItem((idx - 1).coerceAtLeast(0))
+    LaunchedEffect(Unit) {
+        val gi = drawerGroups.indexOf(selected)
+        if (gi >= 0) groupListState.scrollToItem((gi - 1).coerceAtLeast(0))
         if (list.isNotEmpty()) {
             channelListState.scrollToItem(targetIndex.coerceAtLeast(0))
-            if (appliedFocusTicket != focusToListTicket) {
-                appliedFocusTicket = focusToListTicket
-                channelFocus.requestFocusWhenReady(attempts = 20)
-            }
+            channelFocus.requestFocusWhenReady(attempts = 20)
+        }
+    }
+    LaunchedEffect(selected) {
+        if (list.isNotEmpty()) {
+            val idx = list.indexOfFirst { it.id == current?.id }.let { if (it >= 0) it else 0 }
+            channelListState.scrollToItem(idx)
+        }
+    }
+    LaunchedEffect(focusToListTicket) {
+        if (focusToListTicket > 0 && list.isNotEmpty()) {
+            channelFocus.requestFocusWhenReady(attempts = 20)
         }
     }
 
-    // 抽屉遮罩使用不透明背景：半透明遮罩叠在视频 SurfaceView 上会让每帧多一次整屏混合合成，
-    // 低端电视上快速上下移动时掉帧明显加重；不透明底同时让抽屉内容更清晰。
-    Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
+    val panelShape = RoundedCornerShape(22.dp)
+    // 半透明悬浮选台：只盖住左侧约一半画面，右侧及面板背后仍能看到正在播放的视频；
+    // 浏览频道只移动焦点，不切换也不停止当前播放，按 OK 才换台。
+    Box(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 40.dp, top = 24.dp, bottom = 24.dp)
+                .width(456.dp)
                 .fillMaxHeight()
-                .fillMaxWidth(0.84f)
-                .clip(RoundedCornerShape(topEnd = 26.dp, bottomEnd = 26.dp))
-                .background(colors.background)
-                .padding(start = 18.dp, top = 16.dp, bottom = 16.dp, end = 18.dp)
+                .clip(panelShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xD9101B2E), Color(0xC40A1220))
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.14f), panelShape)
+                .padding(8.dp)
         ) {
-            // 左侧：分组
-            LazyColumn(state = groupListState, modifier = Modifier.width(156.dp).fillMaxHeight()) {
+            // 左侧：收藏 / 最近观看 / 分组
+            LazyColumn(
+                state = groupListState,
+                modifier = Modifier.width(118.dp).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                contentPadding = PaddingValues(vertical = 4.dp)
+            ) {
                 itemsIndexed(drawerGroups, key = { _, g -> g }) { _, g ->
                     DrawerGroupItem(
-                        text = g,
+                        text = if (g == "收藏") "我的收藏" else g,
                         selected = g == selected,
+                        onFocused = { if (selected != g) selected = g },
                         onClick = {
                             selected = g
                             focusToListTicket++
@@ -1095,34 +1115,29 @@ private fun ChannelDrawer(
                     )
                 }
             }
-            Spacer(Modifier.width(14.dp))
-            // 右侧：当前频道 + 频道列表
-            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                if (current != null) {
-                    CurrentChannelCard(vm = vm, channel = current, now = slowNow)
-                    Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.width(6.dp))
+            if (list.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Text("暂无频道", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
                 }
-                if (list.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("暂无频道", color = colors.onSurfaceVariant, fontSize = 14.sp)
-                    }
-                } else {
-                    LazyColumn(
-                        state = channelListState,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(bottom = 8.dp)
-                    ) {
-                        itemsIndexed(list, key = { _, c -> c.id }) { index, ch ->
-                            val prog = if (vm.settings.showEpg) vm.epg.programsFor(ch).currentAt(slowNow)?.title else null
-                            DrawerChannelRow(
-                                channel = ch,
-                                program = prog,
-                                selected = ch.id == current?.id,
-                                modifier = if (index == targetIndex) Modifier.focusRequester(channelFocus) else Modifier,
-                                onClick = { onSelect(ch) }
-                            )
-                        }
+            } else {
+                LazyColumn(
+                    state = channelListState,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp)
+                ) {
+                    itemsIndexed(list, key = { _, c -> c.id }) { index, ch ->
+                        val prog = if (vm.settings.showEpg) {
+                            vm.epg.programsFor(ch).currentAt(slowNow)?.title
+                        } else null
+                        ChannelOverlayRow(
+                            channel = ch,
+                            subtitle = prog?.takeIf { it.isNotBlank() } ?: ch.group,
+                            selected = ch.id == current?.id,
+                            modifier = if (index == targetIndex) Modifier.focusRequester(channelFocus) else Modifier,
+                            onClick = { onSelect(ch) }
+                        )
                     }
                 }
             }
@@ -1131,47 +1146,49 @@ private fun ChannelDrawer(
 }
 
 @Composable
-private fun DrawerGroupItem(text: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
+private fun DrawerGroupItem(
+    text: String,
+    selected: Boolean,
+    onFocused: () -> Unit,
+    onClick: () -> Unit
+) {
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(50)
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp)
+            .padding(vertical = 1.dp)
             .clip(shape)
             .background(
                 when {
-                    selected -> colors.primary
-                    focused -> colors.primaryContainer
+                    focused -> Color(0xFF2F6BFF)
+                    selected -> Color(0x262F6BFF)
                     else -> Color.Transparent
                 }
             )
             .border(
-                width = if (focused) 2.dp else 0.dp,
-                // 选中分组蓝底：聚焦时用 onSurface 对比边，避免焦点框与背景同色看不见
-                color = when {
-                    !focused -> Color.Transparent
-                    selected -> colors.onSurface
-                    else -> colors.primary
-                },
+                width = if (focused) 1.5.dp else 0.dp,
+                color = if (focused) Color.White.copy(alpha = 0.85f) else Color.Transparent,
                 shape = shape
             )
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 11.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         Text(
             text = text,
             color = when {
-                selected -> colors.onPrimary
-                focused -> colors.onPrimaryContainer
-                else -> colors.onSurfaceVariant
+                focused -> Color.White
+                selected -> Color(0xFF7FB2FF)
+                else -> Color.White.copy(alpha = 0.78f)
             },
-            fontSize = 14.sp,
-            fontWeight = if (selected || focused) FontWeight.Medium else FontWeight.Normal,
+            fontSize = 13.sp,
+            fontWeight = if (focused || selected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1179,88 +1196,16 @@ private fun DrawerGroupItem(text: String, selected: Boolean, onClick: () -> Unit
 }
 
 @Composable
-private fun CurrentChannelCard(vm: AppViewModel, channel: Channel, now: Long) {
-    val colors = MaterialTheme.colorScheme
-    val current = if (vm.settings.showEpg) vm.epg.programsFor(channel).currentAt(now) else null
-    TvCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        contentPadding = PaddingValues(14.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ChannelLogo(channel = channel, modifier = Modifier.size(60.dp), corner = 14.dp, fontSize = 20)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "%02d".format(channel.number),
-                        color = colors.primary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        channel.name,
-                        color = colors.onSurface,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (channel.id in vm.favorites) {
-                        Text("★", color = colors.primary, fontSize = 16.sp)
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                if (current != null) {
-                    Text(
-                        "${formatHm(current.startMs)} — ${formatHm(current.endMs)}  ${current.title}",
-                        color = colors.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    val fraction = ((now - current.startMs).toFloat() / (current.endMs - current.startMs).coerceAtLeast(1L))
-                        .coerceIn(0f, 1f)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(colors.outlineVariant)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(fraction.coerceAtLeast(0.02f))
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(colors.primary)
-                        )
-                    }
-                } else {
-                    Text("暂无节目信息", color = colors.onSurfaceVariant, fontSize = 12.sp)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DrawerChannelRow(
+private fun ChannelOverlayRow(
     channel: Channel,
-    program: String?,
+    subtitle: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(14.dp)
-    // 选台抽屉行专用轻量实现：不用 TvCard 的 graphicsLayer/缩放动画/多层容器，
-    // 快速上下移动时每次焦点变化只更新该行的背景与边框，避免独立图层重绘叠加掉帧
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1268,66 +1213,77 @@ private fun DrawerChannelRow(
             .clip(shape)
             .background(
                 when {
-                    focused -> colors.primaryContainer.copy(alpha = 0.55f)
-                    selected -> colors.primaryContainer.copy(alpha = 0.35f)
-                    else -> colors.surface
+                    focused -> Color(0xFF2F6BFF)
+                    selected -> Color.White.copy(alpha = 0.07f)
+                    else -> Color.Transparent
                 }
             )
             .border(
-                width = when {
-                    focused -> 3.dp
-                    selected -> 1.5.dp
-                    else -> 1.dp
-                },
-                color = when {
-                    focused -> colors.primary
-                    selected -> colors.primary.copy(alpha = 0.6f)
-                    else -> colors.outlineVariant
-                },
+                width = if (focused) 1.5.dp else 0.dp,
+                color = if (focused) Color.White.copy(alpha = 0.85f) else Color.Transparent,
                 shape = shape
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 快速滚过的行停留很短，延迟 260ms 再请求台标，避免滚动时爆发大量图片加载
-        ChannelLogo(
-            channel = channel,
-            modifier = Modifier.size(38.dp),
-            corner = 10.dp,
-            fontSize = 14,
-            deferLoadMs = 260L
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            "%02d".format(channel.number),
-            color = colors.onSurfaceVariant,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium
-        )
+        Box(modifier = Modifier.width(42.dp), contentAlignment = Alignment.CenterStart) {
+            if (focused) {
+                // 聚焦行左侧的三条均衡器竖条（参考图样式）
+                Row(
+                    modifier = Modifier.padding(start = 8.dp).height(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Box(Modifier.width(3.dp).height(9.dp).clip(RoundedCornerShape(1.dp)).background(Color.White))
+                    Box(Modifier.width(3.dp).height(16.dp).clip(RoundedCornerShape(1.dp)).background(Color.White))
+                    Box(Modifier.width(3.dp).height(12.dp).clip(RoundedCornerShape(1.dp)).background(Color.White))
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .width(36.dp)
+                        .height(24.dp)
+                        .border(1.dp, Color.White.copy(alpha = 0.26f), RoundedCornerShape(6.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "%02d".format(channel.number),
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 channel.name,
-                color = colors.onSurface,
+                color = Color.White,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (!program.isNullOrBlank()) {
-                Text(
-                    program,
-                    color = colors.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Spacer(Modifier.height(1.dp))
+            Text(
+                subtitle,
+                color = if (focused) Color.White.copy(alpha = 0.86f) else Color.White.copy(alpha = 0.58f),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         if (channel.lines.size > 1) {
-            Badge("${channel.lines.size} 线路")
+            Text(
+                "${channel.lines.size} 线",
+                color = if (focused) Color.White.copy(alpha = 0.86f) else Color.White.copy(alpha = 0.45f),
+                fontSize = 10.sp,
+                maxLines = 1
+            )
         }
     }
 }
@@ -1350,12 +1306,3 @@ private data class MenuItemUi(
     val checked: Boolean = false,
     val onSelect: () -> Unit
 )
-
-private fun Context.findActivity(): Activity? {
-    var c: Context = this
-    while (c is ContextWrapper) {
-        if (c is Activity) return c
-        c = c.baseContext
-    }
-    return null
-}

@@ -419,6 +419,35 @@ val maxItemsToLayout = (BeyondBoundsViewportFactor * state.itemsPerViewport())
 - 每源独立：切到“第一个”源 → activeSub 改变、首页最近观看空、无小窗，`recentBySub` 仍保留 7789 的记录；切回 7789 → 最近观看与自动小窗恢复。
 - 交付清理：测试记录清空（`recentBySub={}`、`history=[]`，保留 `recentSchema=2`），基线 activeSub=7789、lastChannel=CCTV-13、左右键时移、显示台标=true、showSourceList=true；无 FATAL/ANR。APK md5 `b000eefabf1c1f894d314468888e422e`。
 
+## 一·二十二、选台半透明浮层 + 退出静音 + 焦点对齐修复（12-24）
+
+### 1. 播放页 OK 选台改为半透明浮层（参考图样式）
+- `LiveScreen.kt` 重写 `ChannelDrawer`：去掉全屏不透明遮罩与 `CurrentChannelCard`/旧 `DrawerChannelRow`，改为悬浮在画面左侧（左间距 40dp、上下 24dp、宽 456dp、圆角 22dp）的半透明深蓝浮层（`D9→C4` 渐变 + 1dp 浅色描边）；右侧和面板背后都能看到正在播放的视频。
+- 布局：左侧 118dp 分组列（我的收藏 / 最近观看 / 各分组）；右侧频道列表：聚焦行蓝色 `#2F6BFF` 高亮 + 白边 + 左侧三条均衡器竖条，未聚焦行显示 2 位台号描边小框 + 频道名 + 当前节目（无 EPG/无节目时回退显示分组名）+ 线路数；当前播放频道未聚焦时也有淡淡的底色提示。
+- 焦点逻辑：打开浮层定位当前频道并聚焦；在频道列表上下浏览只移动焦点，**不切换、不暂停当前播放**（实测日志无 ExoPlayer Init/Release、无 LivePlayer 日志，画面继续推进）；按 OK 才换台并关闭浮层。分组列聚焦时实时切换右侧列表（`onFocused` 更新 selected，不抢焦点），按 OK 或 RIGHT 回到频道列表；首个频道行挂 `FocusRequester`，selected 变化只滚动频道列表。
+- 打开浮层时不再隐藏右上角时钟（新浮层在左侧，不会遮挡时钟）；底部信息栏仍在浮层打开时隐藏。
+
+### 2. 退出应用 / 退到电视界面后后台仍在播放声音
+- 根因：`MainActivity` 默认 standard 启动模式，`am start` 或异常路径会出现多个 Activity 实例叠在同一任务；第一次退出只 finish 最上层，下面旧实例/首页小窗继续出声。另外只做 finish 时小窗控制器依赖 Composition dispose 释放，时序不可靠。
+- 修复：
+  - `AndroidManifest.xml`：MainActivity 加 `android:launchMode="singleTask"`，杜绝重复实例。
+  - `MainActivity.onStop()`：调用 `LivePlayerController.pauseAllForBackground()`；退到电视桌面/熄屏/被覆盖时立即静音并暂停。
+  - 新增 `ui/PlaybackLifecycle.kt`：`Context.findActivity()`、`PlaybackLifecycleEffect(controller)`（ON_STOP → pauseForBackground，ON_START → resumeAfterBackground）、`exitAppToHome(activity)`（先 `LivePlayerController.releaseAll()` 再 `finishAndRemoveTask()`，失败回退 finish）。`LiveScreen` 全屏控制器与 `HomeScreen` 的 `MiniLivePreview` 都接入该 effect；AppRoot 的退出、Disclaimer 退出、播放菜单「退出应用」统一走 `exitAppToHome`。
+  - `LivePlayerController`：新增 `backgroundPaused` 与 `pauseForBackground()`（Media3 音量置 0 + `playWhenReady=false`；IJK `setVolume(0,0)+pause()`；重置卡顿/缓冲计时）、`resumeAfterBackground()`（恢复音量并重新 play/start）；`timeoutRunnable` 在后台期间不判连接超时；`checkStall()` 后台不判卡；Media3 `playWhenReady` 与 IJK `onPrepared` 的 `mp.start()` 在后台时不自动起播；伴生对象维护 `activeControllers` 弱生命周期集合，提供 `pauseAllForBackground()` / `releaseAll()`；`release()` 从集合移除。
+
+### 3. D2 页面遥控上下移动显示错位
+- 复现到两类问题：① `TvCard`/`TvPill` 聚焦时用 `graphicsLayer` 缩放（卡片 1.035、胶囊 1.05），焦点框/卡片比相邻项大一圈，且旧焦点项缩放回落动画期间看起来错位；② 首页和全部频道的空间焦点搜索不可控：进入直播按 DOWN 会跳到第二张最近观看卡片、按 RIGHT 会落到「推送」列，频道网格首行上移直接跳到「返回」等。
+- 修复：`Components.kt` 的 `TvCard` / `TvPill` 去掉 `animateFloatAsState + graphicsLayer` 缩放（`TvCard` 删除 `animateScale` 参数），聚焦只保留 3dp 高对比边框，焦点框与卡片边界严格对齐（同时减少低端电视图层开销）。
+- `HomeScreen`：`进入直播` 按钮 `focusProperties { down = 第一张最近观看卡片; right = 直播导航格 }`，第一张最近观看卡片 `up = 进入直播`，导航第一格「直播」挂 `liveNavFocus`；无最近观看时 down 取消。
+- `ChannelsScreen`：`返回` 挂 `backFocus`（down→首个分组胶囊），分组胶囊 `up→返回`、`down→频道网格首卡`（首个胶囊挂 `firstChipFocus`），`ChannelGrid` 复用外部传入的 `firstFocus`，首行（index<3）卡片 `up→首个分组胶囊`；`FavoritesScreen` 返回键 `down→收藏网格首卡`。
+- 实机（D2，纯遥控）：首页 DOWN→第一张最近观看（CCTV-2 财经）、UP→进入直播、RIGHT→直播格、UP→顶栏订阅源；全部频道首卡 UP→分组胶囊、UP→返回、DOWN→胶囊→首卡；设置页纯遥控进入初始焦点在「订阅源与节目单」，DOWN→播放→选台与频道列表，焦点框与内容对齐。
+
+### D2 验证与交付
+- 选台浮层：打开后 CCTV-2 画面继续播放；DOWN x2 焦点到 CCTV-4 未换台（无 ExoPlayer Init/Release、无 LivePlayer 日志）；LEFT→分组列、UP→最近观看列表实时切换、DOWN→未分组恢复；RIGHT→频道列表，DOWN 两次 OK 换到 CCTV-6（ExoPlayer Release+Init）。
+- 退出静音：首页 `BACK x2` 后 `ExoPlayerImpl: Release`、`dumpsys audio` 无 hongtv 条目、hongtv Activity 记录 0、`topResumedActivity` 回到系统界面；按 HOME 时音频状态 `paused / clientVolume`；重新用 `am start` 调起后音频 `started`，重复调起去重后实例数仍为 1。
+- 基线偏好已恢复（activeSub=7789、lastChannel=CCTV-2 财经、recentBySub 两条、keyLeft/Right=时移、playerCore=AUTO），电视停首页；全程无 FATAL/ANR。
+- 最终 APK md5 `b57188ff4792c00a40546030da3669e2`；根 README 截图 `docs/images/{home,live,drawer}.jpg` 同步更新。
+
 ## 二、32 位播放保障（重点）
 
 1. APK 只打 `armeabi-v7a` 与 `arm64-v8a`。IJK 已换成 **debugly/ijkplayer 的 `k0.8.9-beta-260526101841` 预编译 AAR（`ijkplayer-cmake-release.aar`，日志版本 `2a5114f`，FFmpeg 4.0 + OpenSSL 1.1.1w，每个 ABI 合并为单个 `libijkplayer.so`）**，支持 HTTPS。已固化为 `app/libs/ijkplayer-java-0.8.9.jar`、`app/src/main/jniLibs/armeabi-v7a/libijkplayer.so`（6.9 MB）、`app/src/main/jniLibs/arm64-v8a/libijkplayer.so`（7.9 MB）。

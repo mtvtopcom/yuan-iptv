@@ -14,6 +14,7 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.hongtv.tv.data.LogoResolver
+import com.hongtv.tv.player.LivePlayerController
 
 class TvApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
@@ -53,5 +54,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppRoot(vm)
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // 退到电视桌面 / 熄屏 / 退出应用时立刻暂停所有直播播放，避免后台残留声音
+        LivePlayerController.pauseAllForBackground()
     }
 }

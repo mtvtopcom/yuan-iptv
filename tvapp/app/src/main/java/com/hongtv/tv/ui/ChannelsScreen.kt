@@ -20,7 +20,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +62,9 @@ fun ChannelsScreen(vm: AppViewModel, onBack: () -> Unit, onPlay: (Channel) -> Un
         if (selectedGroup.isNotBlank()) vm.currentGroup = selectedGroup
     }
     val list = vm.channels.filter { it.group == selectedGroup }
+    val backFocus = remember { FocusRequester() }
+    val firstChipFocus = remember { FocusRequester() }
+    val gridFirstFocus = remember { FocusRequester() }
     val chipState = rememberLazyListState(
         initialFirstVisibleItemIndex = (groups.indexOf(selectedGroup) - 1).coerceAtLeast(0)
     )
@@ -71,7 +75,13 @@ fun ChannelsScreen(vm: AppViewModel, onBack: () -> Unit, onPlay: (Channel) -> Un
 
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TvPill("← 返回", onClick = onBack)
+            TvPill(
+                "← 返回",
+                onClick = onBack,
+                modifier = Modifier.focusRequester(backFocus).focusProperties {
+                    down = if (groups.isNotEmpty()) firstChipFocus else gridFirstFocus
+                }
+            )
             Text("全部频道", fontSize = 21.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
             Spacer(Modifier.weight(1f))
             if (vm.settings.showSourceList) {
@@ -96,11 +106,16 @@ fun ChannelsScreen(vm: AppViewModel, onBack: () -> Unit, onPlay: (Channel) -> Un
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                items(groups) { g ->
+                itemsIndexed(groups) { index, g ->
                     TvPill(
                         text = if (g == selectedGroup) "✓ $g" else g,
                         selected = g == selectedGroup,
                         onClick = { selectedGroup = g },
+                        modifier = (if (index == 0) Modifier.focusRequester(firstChipFocus) else Modifier)
+                            .focusProperties {
+                                up = backFocus
+                                down = gridFirstFocus
+                            },
                         contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp)
                     )
                 }
@@ -140,7 +155,9 @@ fun ChannelsScreen(vm: AppViewModel, onBack: () -> Unit, onPlay: (Channel) -> Un
                     list = list,
                     onPlay = onPlay,
                     modifier = Modifier.weight(1f),
-                    focusKey = selectedGroup
+                    focusKey = selectedGroup,
+                    firstFocus = gridFirstFocus,
+                    upFocus = firstChipFocus
                 )
             }
         }
@@ -152,9 +169,17 @@ fun FavoritesScreen(vm: AppViewModel, onBack: () -> Unit, onPlay: (Channel) -> U
     val colors = MaterialTheme.colorScheme
     BackHandler { onBack() }
     val favorites = vm.favoriteChannels()
+    val backFocus = remember { FocusRequester() }
+    val gridFirstFocus = remember { FocusRequester() }
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TvPill("← 返回", onClick = onBack)
+            TvPill(
+                "← 返回",
+                onClick = onBack,
+                modifier = Modifier.focusRequester(backFocus).focusProperties {
+                    down = if (favorites.isNotEmpty()) gridFirstFocus else FocusRequester.Cancel
+                }
+            )
             Text("收藏", fontSize = 21.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
             Spacer(Modifier.weight(1f))
             Text("共 ${favorites.size} 个频道", fontSize = 12.sp, color = colors.onSurfaceVariant)
@@ -175,7 +200,8 @@ fun FavoritesScreen(vm: AppViewModel, onBack: () -> Unit, onPlay: (Channel) -> U
                 list = favorites,
                 onPlay = onPlay,
                 modifier = Modifier.weight(1f),
-                focusKey = "favorites_${favorites.size}"
+                focusKey = "favorites_${favorites.size}",
+                firstFocus = gridFirstFocus
             )
         }
     }
@@ -187,7 +213,9 @@ private fun ChannelGrid(
     list: List<Channel>,
     onPlay: (Channel) -> Unit,
     modifier: Modifier = Modifier,
-    focusKey: String
+    focusKey: String,
+    firstFocus: FocusRequester,
+    upFocus: FocusRequester? = null
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -196,7 +224,6 @@ private fun ChannelGrid(
             now = System.currentTimeMillis()
         }
     }
-    val firstFocus = remember { FocusRequester() }
     LaunchedEffect(focusKey, list.firstOrNull()?.id) {
         // 按帧重试直到卡片节点 attach，避免进入页面/切换分组后没有选择框
         firstFocus.requestFocusWhenReady(attempts = 30)
@@ -220,7 +247,13 @@ private fun ChannelGrid(
                 } ?: 0f,
                 showNumberWithLogo = vm.settings.showNumberWithLogo,
                 showEpg = vm.settings.showEpg,
-                modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier,
+                modifier = Modifier
+                    .then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier)
+                    .then(
+                        if (upFocus != null && index < 3) {
+                            Modifier.focusProperties { up = upFocus }
+                        } else Modifier
+                    ),
                 onClick = { onPlay(channel) }
             )
         }
