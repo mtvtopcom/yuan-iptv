@@ -144,7 +144,7 @@ http://example.com/live/cctv5.m3u8
 
 ## 📥 下载与安装
 
-前往 **[Releases](https://github.com/mtvtopcom/yuan-iptv/releases/latest)** 下载最新 APK（`YuanZhiBoTV-v1.0.0-debug.apk`，约 33 MB，含 `armeabi-v7a` + `arm64-v8a`）。
+前往 **[Releases](https://github.com/mtvtopcom/yuan-iptv/releases/latest)** 下载最新正式版 APK（`YuanZhiBoTV-v1.0.1-release.apk`，约 24.5 MB，正式签名，含 `armeabi-v7a` + `arm64-v8a`）。
 
 **方式一：U 盘 / 电视应用安装器**
 1. 下载 APK 拷贝到 U 盘，插入电视；
@@ -154,7 +154,7 @@ http://example.com/live/cctv5.m3u8
 
 ```bash
 adb connect <电视IP>:5555
-adb install -r YuanZhiBoTV-v1.0.0-debug.apk
+adb install -r YuanZhiBoTV-v1.0.1-release.apk
 adb shell am start -n com.hongtv.tv/.MainActivity
 ```
 
@@ -167,7 +167,7 @@ adb shell am start -n com.hongtv.tv/.MainActivity
    - 设置「EPG 节目单地址」填写 XMLTV 地址（可选）；
 4. 回到首页点「**进入直播**」，或到「全部频道」选台。
 
-> ⚠️ APK 为 **debug 签名**构建，适合个人测试与家庭使用；如需长期分发请自行使用正式签名重新构建。
+> **签名与升级说明**：v1.0.1 起为**正式签名**构建（RSA 4096，v1/v2/v3 签名方案），同一把签名密钥将用于后续所有正式版本，可直接覆盖安装升级。若设备上装的是 v1.0.0 的 debug 签名包，因签名不同需**先卸载旧版再安装**（订阅源可通过推送或设置重新导入；建议升级前先备份设备上的订阅源与偏好）。签名密钥由维护者离线保管，不随开源仓库分发。
 
 ---
 
@@ -202,9 +202,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 - 工程：`tvapp/`（包名 `com.hongtv.tv`，应用名「源直播TV」）
-- `minSdk 23`，`targetSdk 34`，`compileSdk 35`
+- `minSdk 23`，`targetSdk 34`，`compileSdk 35`，`versionCode 2` / `versionName 1.0.1`
 - 打出的 APK 同时包含 `armeabi-v7a`（32 位）与 `arm64-v8a`
 - 仓库自带 IJKplayer 的 `ijkplayer-java-0.8.9.jar` 和两个 ABI 的 `libijkplayer.so`，无需额外编译 native 库
+- 正式签名配置读取本机 `tvapp/release/keystore.properties`（已加入 `.gitignore`，不随仓库分发）；文件不存在时仍可正常执行 `./gradlew :app:assembleDebug` 或构建未签名的 release 包，不影响协作者从源码构建
 
 ---
 
@@ -347,7 +348,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - 订阅源格式支持 M3U / M3U8 / TXT / PLS / XSPF / ASX，暂不支持 Xtream Codes、Stalker Portal、WebDAV；
 - EPG 仅支持 XMLTV（`.xml` / `.xml.gz`）；
 - 推送服务无鉴权、明文 HTTP，仅适合家庭局域网临时使用，不适合暴露在公共网络；
-- 目前为 debug 签名构建；未实现字幕、清晰度切换、投屏与代理设置。
+- 未实现字幕、清晰度切换、投屏与代理设置。
 - 更多开发细节、修复记录与验证数据见 [`tvapp/README.md`](tvapp/README.md)。
 
 ---

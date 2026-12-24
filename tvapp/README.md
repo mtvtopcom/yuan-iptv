@@ -448,6 +448,17 @@ val maxItemsToLayout = (BeyondBoundsViewportFactor * state.itemsPerViewport())
 - 基线偏好已恢复（activeSub=7789、lastChannel=CCTV-2 财经、recentBySub 两条、keyLeft/Right=时移、playerCore=AUTO），电视停首页；全程无 FATAL/ANR。
 - 最终 APK md5 `b57188ff4792c00a40546030da3669e2`；根 README 截图 `docs/images/{home,live,drawer}.jpg` 同步更新。
 
+## 一·二十三、正式签名发版 v1.0.1（12-24）
+
+- 发版口径（用户确认）：新建正式签名密钥并配置 release 构建、新建 `v1.0.1` 正式 Release（保留 v1.0.0 历史）、协作文档 `AGENTS.md` 暂不提交。
+- 签名配置：
+  - `tvapp/release/yuanzhibo-release.jks`（PKCS12，RSA 4096，有效期 10000 天，别名 `yuanzhibo`，证书 DN `CN=YuanZhiBoTV, OU=Personal, O=mtvtopcom, C=CN`），证书 SHA-256 `001bd8ab08486de0e4e846001b32026cc9273373274f6fa400a2d99679abe4dc`；jks sha256 `fe420057fd30a22b3029438392d7b777b8d3ad0704fd2b2c5ca5b576e1c285bc`。
+  - 密码存本机 `tvapp/release/keystore.properties`，根 `.gitignore` 新增 `/tvapp/release/`、`*.jks`、`*.keystore` 排除，严禁提交；**后续所有正式版必须复用同一把密钥，否则用户无法覆盖升级**。
+  - `tvapp/app/build.gradle.kts`：升级 `versionCode=2` / `versionName=1.0.1`；读取 `rootProject.file("release/keystore.properties")`，存在时配置 `signingConfigs.release`（开启 v1/v2/v3 签名）并绑定到 `buildTypes.release`；文件缺失时不影响 debug/未签名 release 构建。
+- 正式包校验：`apksigner verify` v1/v2/v3 全部通过、无 debuggable 标记；`aapt dump badging` `versionCode=2 versionName=1.0.1`，ABI `armeabi-v7a` + `arm64-v8a`；根目录交付 `源直播TV-1.0.1-release.apk`（25652738 字节，md5 `1c80f83b90182408f5714ec727ec892c`，sha256 `8622fa6eb9870fc52d32f2c63c0d3e2144ddac15069c04288b357527f73ffaf0`）。
+- D2 切换安装与数据保护：正式包不可 debuggable，`run-as` 不可用且电视未 root，故先 `adb exec-out run-as ... tar cf - shared_prefs files` 备份全部用户数据（1.2 MB，3 个订阅源、收藏、3 条最近观看、8 条成功线路、频道缓存），卸载 debug 旧包；用同签名临时 `isDebuggable=true` 包过渡并 `adb push` + `run-as tar xf` 恢复数据；移除临时标志重建干净正式包后覆盖安装（同签名保留数据）。注意 `adb exec-out run-as ... tar xf - -C . < backup.tar` 会挂起，须先 push 到 `/data/local/tmp` 再解压。
+- D2 验证：versionName=1.0.1；首页完整显示原 `7789` 源、`直播中 · CCTV-13 新闻` 小窗与 3 条最近观看；首页 `BACK x2` 后 `dumpsys audio` 无 hongtv 条目、无 FATAL/ANR；重新调起停首页，单实例正常。
+
 ## 二、32 位播放保障（重点）
 
 1. APK 只打 `armeabi-v7a` 与 `arm64-v8a`。IJK 已换成 **debugly/ijkplayer 的 `k0.8.9-beta-260526101841` 预编译 AAR（`ijkplayer-cmake-release.aar`，日志版本 `2a5114f`，FFmpeg 4.0 + OpenSSL 1.1.1w，每个 ABI 合并为单个 `libijkplayer.so`）**，支持 HTTPS。已固化为 `app/libs/ijkplayer-java-0.8.9.jar`、`app/src/main/jniLibs/armeabi-v7a/libijkplayer.so`（6.9 MB）、`app/src/main/jniLibs/arm64-v8a/libijkplayer.so`（7.9 MB）。
