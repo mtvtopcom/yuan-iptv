@@ -4,7 +4,7 @@
 > 在 Trae 中可将其加入「项目规则」（或用 `@AGENTS.md` 附加到对话）；在其他工具中可直接作为 `AGENTS.md` 自动加载。
 > **要求：任何 AI 在本工程做任何修改前，必须先完整阅读本文件第 1～3 节；修改涉及的模块后再对照第 5～7 节；交付前按第 9 节 SOP 验证。**
 >
-> 文档维护基线：2026-12-25，正式版 `v1.0.2`（versionCode 3，正式签名，Git tag `v1.0.2`）、根目录 APK `源直播TV-1.0.2-release.apk`（md5 `7f639d6f69a5a8d550d23976be180640`）、GitHub Release `v1.0.2`。
+> 文档维护基线：2026-12-25，正式版 `v1.0.3`（versionCode 4，正式签名，Git tag `v1.0.3`）、根目录 APK `源直播TV-1.0.3-release.apk`（md5 `e9d17067b8097d82485a25c86b5da78e`）、GitHub Release `v1.0.3`。
 > 更细的历史截图与逐次实测数据见 `tvapp/README.md`（开发日志 一 ～ 一·二十二）、`.workbuddy/memory/` 与 `docs/`。
 
 ---
@@ -17,12 +17,12 @@
 | 定位 | 纯 Android TV 横屏直播播放器（1920×1080，布局基准 960×540 dp），遥控器 DPAD 全流程可操作；不开发手机端、不做平板触控适配 |
 | 工程根目录 | `/Users/H/TV端项目/IPTV播放器` |
 | Android 工程 | `/Users/H/TV端项目/IPTV播放器/tvapp` |
-| 交付 APK | `/Users/H/TV端项目/IPTV播放器/源直播TV-1.0.2-release.apk`（正式签名，25,685,515 字节；历史 `源直播TV-1.0.1-release.apk`、`源直播TV-1.0.0-debug.apk` 保留） |
+| 交付 APK | `/Users/H/TV端项目/IPTV播放器/源直播TV-1.0.3-release.apk`（正式签名，25,685,506 字节；历史 `源直播TV-1.0.3-release.apk`、`源直播TV-1.0.1-release.apk`、`源直播TV-1.0.0-debug.apk` 保留） |
 | 正式签名密钥 | `tvapp/release/yuanzhibo-release.jks`（RSA 4096，别名 `yuanzhibo`，证书 SHA-256 `001bd8ab08486de0e4e846001b32026cc9273373274f6fa400a2d99679abe4dc`），密码在 `tvapp/release/keystore.properties`，D2 切换前数据备份在 `tvapp/release/d2-pre-v1.0.1-data-backup.tar`；三者均被 gitignore，详见 `RELEASE.md`；**后续升级必须复用同一密钥，丢失即无法发布同签名升级包** |
 | 构建环境 | JDK 17、Android SDK Platform 35、Build-Tools 36、Gradle Wrapper 8.11.1；`tvapp/local.properties` 中 `sdk.dir` 指向本机 SDK（已 gitignore） |
 | 编译配置 | `minSdk 23`、`targetSdk 34`、`compileSdk 35`；`abiFilters = armeabi-v7a, arm64-v8a`（**优先 32 位**） |
-| 测试电视 D2 | `192.168.1.88:5555`，小米电视 / Android 14 / `armeabi-v7a` 纯 32 位 / 1920×1080 density 320 / 当前已装正式版 v1.0.1，用户数据完整保留 |
-| 测试电视 D1 | `192.168.1.123:5555`，MiTV-MFTR0 / Android 11 / `armeabi-v7a` 纯 32 位 / 当前已装正式版 v1.0.2（覆盖安装，数据保留） |
+| 测试电视 D2 | `192.168.1.88:5555`，小米电视 / Android 14 / `armeabi-v7a` 纯 32 位 / 1920×1080 density 320 / 当前已装正式版 v1.0.3，用户数据完整保留 |
+| 测试电视 D1 | `192.168.1.123:5555`，MiTV-MFTR0 / Android 11 / `armeabi-v7a` 纯 32 位 / 当前已装正式版 v1.0.3（覆盖安装，数据保留） |
 | 测试 Wi-Fi | SSID `7789`，电视 D2 `192.168.1.88`、D1 `192.168.1.123`、测试手机 `192.168.1.37` |
 | 开源仓库 | `https://github.com/mtvtopcom/yuan-iptv`（`origin`，默认分支 `main`）；Release `v1.0.1` 资产 `YuanZhiBoTV-v1.0.1-release.apk`（保留历史 `v1.0.0` debug 版） |
 | 项目许可 | 原创代码与文档：`MIT OR Apache-2.0`（`LICENSE` / `LICENSE-MIT` / `LICENSE-APACHE`，Copyright (c) 2026 mtvtopcom）；第三方组件不在双许可范围，见第 10 节 |
@@ -147,7 +147,7 @@ MENU「播放设置」双栏规则：右列 5 主分类，左列当前分类子�
 ### 3.3 订阅源、EPG、台标、推送
 
 - **订阅源**：多源添加/切换/刷新/删除，远程按 `refreshHours`（默认 1 小时）刷新；切源/加源失败立即清空旧频道与 `lastChannelId/currentGroup/loadError`；`loadRequestId` 防止并发加载旧请求覆盖新源；首次启动预置一个可删除的公开示例源「精选直播源」（`DEFAULT_PLAYLIST = https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8`）；删除源同步清理 `recentBySub`、`files/pushed/` 与频道缓存。
-- **播放列表解析**（`data/M3uParser.kt` + `data/TextCodec.kt`）：按**内容**识别，不看扩展名。支持 M3U/M3U8（`#EXTINF` 属性、`#EXTGRP`、`#EXTVLCOPT` UA/Referer、`url|Header=...`、同名合并多线路）、TXT（纯 URL、`频道名,URL`、空格/Tab/竖线分隔、`分组,频道名,URL`、`序号,频道名,URL`、**`分组,#genre#` 分组标记行**（DIYP/TVBox 格式，分组持续生效至下一个标记；必须在 `#` 注释过滤前识别）**、带 `#EXTINF` 的 txt）、PLS、XSPF、ASX、单条流地址；支持 http/https/rtmp/rtsp/udp/rtp/srt/mms；UTF-8 严格解码失败回退 GB18030。
+- **播放列表解析**（`data/M3uParser.kt` + `data/TextCodec.kt`）：按**内容**识别，不看扩展名。支持 M3U/M3U8（`#EXTINF` 属性、`#EXTGRP`、`#EXTVLCOPT` UA/Referer、`url|Header=...`、同名合并多线路）、TXT（纯 URL、`频道名,URL`、空格/Tab/竖线分隔、`分组,频道名,URL`、`序号,频道名,URL`、**`分组,#genre#` 分组标记行**（DIYP/TVBox 格式，分组持续生效至下一个标记；必须在 `#` 注释过滤前识别）、**同一行 `#` / `;` / `$` / `|` 拼接的多条地址**（`splitMultiUrls` 仅当分隔符后紧跟协议头才切分，避免误伤 URL 参数与 `Referer` 头）**、带 `#EXTINF` 的 txt）、PLS、XSPF、ASX、单条流地址；支持 http/https/rtmp/rtsp/udp/rtp/srt/mms；UTF-8 严格解码失败回退 GB18030。
 - **EPG**：`data/EpgParser.kt` 解析 XMLTV `.xml` / `.xml.gz`，按 `±` 时间窗裁剪；`EpgUtil.kt` 选当前/下一节目；信息栏、频道卡片、最近观看、选台浮层展示；可配置地址、立即刷新、开关显示。
 - **台标**（`data/LogoResolver.kt` + `ui/Components.kt` 的 `ChannelLogo`）：`assets/channel_alias.json`（6239 标准名 + 8228 别名，由 `tools/gen_channel_alias.py` 生成）归一台名，剪后缀（`-HD/-高码/-50-FPS/-HEVC/-UHD/-IPV4/-IPV6/高清/超清/蓝光/ⓈⓉⓎⒼ` 可叠加）-> 小写别名查表 -> CCTV 正则 -> 原名。默认模板 `https://raw.githubusercontent.com/mtvtopcom/myTVlogo/main/img/{name}.png`（用 `{name}` 不是 `{name|uppercase}`，库内有 1888 个含小写文件名）；镜像轮换 自有 GitHub -> Gitee -> 上游 GitHub -> `tvg-logo` -> 台名首字色块。Coil 2.7.0 内存 50MB / 磁盘 100MB，`respectCacheHeaders(false)`，关闭淡入。台标库更新后跑 `python3 tools/gen_channel_alias.py` 重生成别名表。
 - **订阅源添加弹窗**（`ui/SettingsScreen.kt` 的 `AddSourceDialog`）：右上角「手机扫码添加」进入 `QrAddSourcePanel` 扫码模式（复用 `PushServer`，二维码内容 `http://<电视IP>:<port>`，手机扫码提交后 `vm.addPushedSubscription` 自动入库、设为当前源并关闭弹窗、全局提示「已添加「X」」）；链接输入框使用 `UrlInputField`（`TextFieldValue` 控制光标），下方提供 `URL_SHORTCUTS = https:// / http:// / .txt / .m3u / .m3u8` 快捷输入胶囊，点击追加到末尾且光标停在末尾；弹窗内显式焦点链：名称 ↑ 手机扫码添加 / ↓ 首个快捷键，快捷键 ↑ 链接框 / ↓ 取消，取消/添加上移到快捷键；名称与链接框 `showKeyboardOnFocus=false`，D-pad 移动焦点不自动弹输入法（避免挡住快捷键），按 OK 才弹键盘，IME「完成」提交。
@@ -165,7 +165,7 @@ MENU「播放设置」双栏规则：右列 5 主分类，左列当前分类子�
 | `AppRoot.kt` (177) | 路由状态机 `AppScreen`、全局提示、退出 | `AppRoot`, `exitAppToHome` |
 | `AppViewModel.kt` (649) | 订阅源/频道/收藏/最近观看/EPG/工作线路/死台/设置唯一状态源 | `loadInitial`, `addSubscription`, `setActiveSubscription`, `selectChannel`, `recordRecentWatch`, `removeRecentChannel`, `moveRecentChannel`, `saveWorkingLine`, `markChannelDead`, `isChannelDead`, `clearChannelDead`, `addPushedSubscription`, `clearCaches`, `readSourceText`; 常量 `DEAD_TTL_MS=24h`, `RECENT_MAX=30`, `RECENT_SCHEMA=2`, `DEFAULT_PLAYLIST` |
 | `data/Models.kt` (98) | `Channel` / `StreamLine` / `Subscription` / `EpgProgram` + JSON 序列化 | 数据模型 |
-| `data/M3uParser.kt` (324) | 通用播放列表解析（M3U/M3U8/TXT/PLS/XSPF/ASX/单条流） | `parse`, `looksLikeM3u` 已改为按解析结果探测 |
+| `data/M3uParser.kt` (348) | 通用播放列表解析（M3U/M3U8/TXT/PLS/XSPF/ASX/单条流） | `parse`, `splitMultiUrls`, `#genre#` 分组标记 |
 | `data/TextCodec.kt` (33) | UTF-8 严格解码失败回退 GB18030 | `decode` |
 | `data/EpgParser.kt` (116) / `EpgUtil.kt` (15) | XMLTV 解析与当前/下一节目选取 | `parse`, `currentAndNext` |
 | `data/LogoResolver.kt` (226) | 台名归一 + 别名表 + 台标 URL 模板 | `DEFAULT_PROVIDER`, `init`, `resolve`, `normalizeConfiguredProvider`, `DEFAULT_PROVIDER` |
@@ -302,13 +302,13 @@ MENU「播放设置」双栏规则：右列 5 主分类，左列当前分类子�
 cd "/Users/H/TV端项目/IPTV播放器/tvapp"
 ./gradlew :app:assembleRelease      # 需本机 tvapp/release/keystore.properties 才带正式签名
 # 产物：tvapp/app/build/outputs/apk/release/app-release.apk
-cp app/build/outputs/apk/release/app-release.apk "../源直播TV-1.0.2-release.apk"
-/Users/H/Library/Android/sdk/build-tools/36.0.0/apksigner verify --print-certs "../源直播TV-1.0.2-release.apk"
-md5 -q "../源直播TV-1.0.2-release.apk"
+cp app/build/outputs/apk/release/app-release.apk "../源直播TV-1.0.3-release.apk"
+/Users/H/Library/Android/sdk/build-tools/36.0.0/apksigner verify --print-certs "../源直播TV-1.0.3-release.apk"
+md5 -q "../源直播TV-1.0.3-release.apk"
 
 adb connect 192.168.1.88:5555        # D2（主测机，已装正式版）
 adb connect 192.168.1.123:5555       # D1（旧 debug 包，签名不同须先 uninstall）
-adb -s 192.168.1.88:5555 install -r "../源直播TV-1.0.2-release.apk"
+adb -s 192.168.1.88:5555 install -r "../源直播TV-1.0.3-release.apk"
 adb -s 192.168.1.88:5555 shell am start -n com.hongtv.tv/.MainActivity
 ```
 

@@ -147,7 +147,7 @@ http://example.com/live/cctv5.m3u8
 
 ## 📥 下载与安装
 
-前往 **[Releases](https://github.com/mtvtopcom/yuan-iptv/releases/latest)** 下载最新正式版 APK（`YuanZhiBoTV-v1.0.2-release.apk`，约 24.5 MB，正式签名，含 `armeabi-v7a` + `arm64-v8a`）。
+前往 **[Releases](https://github.com/mtvtopcom/yuan-iptv/releases/latest)** 下载最新正式版 APK（`YuanZhiBoTV-v1.0.3-release.apk`，约 24.5 MB，正式签名，含 `armeabi-v7a` + `arm64-v8a`）。
 
 **方式一：U 盘 / 电视应用安装器**
 1. 下载 APK 拷贝到 U 盘，插入电视；
@@ -157,7 +157,7 @@ http://example.com/live/cctv5.m3u8
 
 ```bash
 adb connect <电视IP>:5555
-adb install -r YuanZhiBoTV-v1.0.2-release.apk
+adb install -r YuanZhiBoTV-v1.0.3-release.apk
 adb shell am start -n com.hongtv.tv/.MainActivity
 ```
 
@@ -205,7 +205,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 - 工程：`tvapp/`（包名 `com.hongtv.tv`，应用名「源直播TV」）
-- `minSdk 23`，`targetSdk 34`，`compileSdk 35`，`versionCode 3` / `versionName 1.0.2`
+- `minSdk 23`，`targetSdk 34`，`compileSdk 35`，`versionCode 4` / `versionName 1.0.3`
 - 打出的 APK 同时包含 `armeabi-v7a`（32 位）与 `arm64-v8a`
 - 仓库自带 IJKplayer 的 `ijkplayer-java-0.8.9.jar` 和两个 ABI 的 `libijkplayer.so`，无需额外编译 native 库
 - 正式签名配置读取本机 `tvapp/release/keystore.properties`（已加入 `.gitignore`，不随仓库分发）；文件不存在时仍可正常执行 `./gradlew :app:assembleDebug` 或构建未签名的 release 包，不影响协作者从源码构建
@@ -359,9 +359,16 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## 更新日志（Changelog）
 
+### v1.0.3（2026-12-25，正式签名版）
+
+`versionCode 4` / `versionName 1.0.3` · 资产 `YuanZhiBoTV-v1.0.3-release.apk` · MD5 `e9d17067b8097d82485a25c86b5da78e` · SHA-256 `bb989421cb49ee71a02bd42f1d1bb791ca3f376eeb946f3a6e5a4dd945e931c2`
+
+- **同一行多地址解析修复**：支持源里把同一频道的多条地址写在一行、用 `#` / `;` / `$` / `|` 分隔的常见格式（仅当分隔符后紧跟协议头才切分，不误伤 URL 参数与 `Referer` 请求头）；`002.txt` 中新疆卫视、农林卫视等线路数恢复完整。
+- 与 v1.0.1 / v1.0.2 同签名，可直接覆盖升级，用户数据完整保留。
+
 ### v1.0.2（2026-12-25，正式签名版）
 
-`versionCode 3` / `versionName 1.0.2` · 资产 `YuanZhiBoTV-v1.0.2-release.apk` · MD5 `7f639d6f69a5a8d550d23976be180640` · SHA-256 `05315821973b4cc3fdff8204d8e5aef47f688a3b88e8970d0f356260e9726853`
+`versionCode 3` / `versionName 1.0.2` · 资产 `YuanZhiBoTV-v1.0.3-release.apk` · MD5 `7f639d6f69a5a8d550d23976be180640` · SHA-256 `05315821973b4cc3fdff8204d8e5aef47f688a3b88e8970d0f356260e9726853`
 
 - **播放中收藏**：按菜单键后第一项即「收藏频道」，直接按 OK 收藏 / 再按一次取消；底部信息栏显示「★ 已收藏」徽章，选台浮层「我的收藏」与收藏页同步。
 - **最近观看管理**：首页导航原「多屏同播」改为「最近播放」，点击进入管理页，可对当前源最近观看频道上移 / 下移 / 删除（第一位即首页小窗自动播放频道）；首页「最近观看」保持原样式。
@@ -416,6 +423,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | 一·二十二 | 半透明浮层、退出静音、焦点对齐 | 浏览选台不中断播放；`singleTask` + 统一退出释放；卡片聚焦不缩放、显式焦点链 |
 | 一·二十三 | 正式签名发版 | v1.0.1 正式签名与发布流程 |
 | 一·二十四 | v1.0.2 功能迭代 | 播放中一键收藏、最近观看管理、扫码入库与快捷输入、缓冲诊断框、`#genre#` 分组解析 |
+| 一·二十五 | v1.0.3 单行多地址修复 | `splitMultiUrls` 拆分 `#` / `;` / `$` / `|` 拼接的多条线路 |
 
 > 完整逐次实测记录、截图与问题根因见 [`tvapp/README.md`](tvapp/README.md)；第三方合规核查见 [`docs/IJK许可证合规核查.md`](docs/IJK许可证合规核查.md)。
 

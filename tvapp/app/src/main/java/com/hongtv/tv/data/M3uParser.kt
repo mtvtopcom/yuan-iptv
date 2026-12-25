@@ -170,8 +170,8 @@ object M3uParser {
                 continue
             }
             val prefix = line.substring(0, match.range.first).trim()
-            val (url, urlHeaders) = splitUrlHeaders(line.substring(match.range.first))
-            if (url.isBlank()) {
+            val rawUrls = splitMultiUrls(line.substring(match.range.first))
+            if (rawUrls.isEmpty()) {
                 resetPending()
                 continue
             }
@@ -180,13 +180,18 @@ object M3uParser {
             val inline = parseInlinePrefix(prefix)
             val name = pendingName?.takeIf { it.isNotBlank() }
                 ?: inline.name?.takeIf { it.isNotBlank() }
-                ?: nameFromUrl(url)
+                ?: nameFromUrl(rawUrls.first())
             val group = pendingGroup.ifBlank { extGroup ?: "" }.ifBlank { inline.group }.ifBlank { genreGroup }
-            val headers = LinkedHashMap<String, String>().apply {
-                putAll(pendingHeaders)
-                putAll(urlHeaders)
+            // 同一行用 # / ; / $ / | 拼接的多条地址都归到同一频道的多条线路
+            rawUrls.forEach { raw ->
+                val (url, urlHeaders) = splitUrlHeaders(raw)
+                if (url.isBlank()) return@forEach
+                val headers = LinkedHashMap<String, String>().apply {
+                    putAll(pendingHeaders)
+                    putAll(urlHeaders)
+                }
+                builder.add(name, group, pendingEpg, pendingLogo, url, headers)
             }
-            builder.add(name, group, pendingEpg, pendingLogo, url, headers)
             resetPending()
         }
     }
@@ -272,6 +277,25 @@ object M3uParser {
         }
         if (lastComma < 0 || lastComma == line.length - 1) return null
         return line.substring(lastComma + 1).trim().ifBlank { null }
+    }
+
+    /** 拆分同一行用 # / ; / $ / | 拼接的多条地址；仅当分隔符后紧跟协议头才切分，避免误伤 URL 参数或 Referer 头 */
+    private fun splitMultiUrls(raw: String): List<String> {
+        val schemeStarts = urlStartRegex.findAll(raw).map { it.range.first }.toList()
+        if (schemeStarts.size <= 1) return listOf(raw.trimEnd('#')).filter { it.isNotBlank() }
+        val cuts = schemeStarts.drop(1).mapNotNull { start ->
+            val pos = start - 1
+            if (pos >= 0 && raw[pos] in "#;$|") pos else null
+        }
+        if (cuts.isEmpty()) return listOf(raw.trimEnd('#')).filter { it.isNotBlank() }
+        val parts = mutableListOf<String>()
+        var from = 0
+        for (cut in cuts) {
+            parts.add(raw.substring(from, cut).trim())
+            from = cut + 1
+        }
+        parts.add(raw.substring(from).trim())
+        return parts.map { it.trimEnd('#') }.filter { it.isNotBlank() }
     }
 
     /** 支持 url|User-Agent=xxx&Referer=yyy 形式 */
