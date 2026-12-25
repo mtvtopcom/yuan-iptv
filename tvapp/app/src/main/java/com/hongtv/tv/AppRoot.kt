@@ -28,6 +28,7 @@ import com.hongtv.tv.ui.HomeScreen
 import com.hongtv.tv.ui.LiveScreen
 import com.hongtv.tv.ui.PlaceholderScreen
 import com.hongtv.tv.ui.PushScreen
+import com.hongtv.tv.ui.RecentManageScreen
 import com.hongtv.tv.ui.SettingsScreen
 import com.hongtv.tv.ui.theme.TvTheme
 import kotlinx.coroutines.delay
@@ -37,6 +38,7 @@ sealed interface AppScreen {
     data object Live : AppScreen
     data object Channels : AppScreen
     data object Favorites : AppScreen
+    data object Recent : AppScreen
     data object Settings : AppScreen
     data object Epg : AppScreen
     data object Search : AppScreen
@@ -81,6 +83,7 @@ fun AppRoot(vm: AppViewModel) {
                         onOpenLive = { screen = AppScreen.Live },
                         onOpenChannels = { screen = AppScreen.Channels },
                         onOpenFavorites = { screen = AppScreen.Favorites },
+                        onOpenRecentManage = { screen = AppScreen.Recent },
                         onOpenSettings = { screen = AppScreen.Settings },
                         onOpenEpg = { screen = AppScreen.Epg },
                         onOpenSearch = { screen = AppScreen.Search },
@@ -111,6 +114,11 @@ fun AppRoot(vm: AppViewModel) {
                             vm.markWatched(channel)
                             screen = AppScreen.Live
                         }
+                    )
+
+                    AppScreen.Recent -> RecentManageScreen(
+                        vm = vm,
+                        onBack = { screen = AppScreen.Home }
                     )
 
                     AppScreen.Settings -> SettingsScreen(

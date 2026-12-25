@@ -188,7 +188,7 @@ fun FavoritesScreen(vm: AppViewModel, onBack: () -> Unit, onPlay: (Channel) -> U
         if (favorites.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    "还没有收藏的频道\n在播放时按「菜单键」即可收藏当前频道",
+                    "还没有收藏的频道\n在播放时按「菜单键」再按 OK 即可收藏当前频道",
                     fontSize = 15.sp,
                     color = colors.onSurfaceVariant,
                     lineHeight = 24.sp

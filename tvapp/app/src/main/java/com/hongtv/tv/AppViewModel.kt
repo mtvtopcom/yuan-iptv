@@ -405,6 +405,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
     }
 
+    /** 保存某订阅源的最近观看顺序（最新在前），当前源同步刷新 UI 的 history */
+    private fun saveRecentFor(subId: String, ids: List<String>) {
+        try {
+            recentBySub.put(subId, JSONArray(ids))
+            prefs.edit().putString("recentBySub", recentBySub.toString()).apply()
+        } catch (_: Exception) {
+        }
+        if (subId == activeSubId) history = ids
+    }
+
+    /** 最近观看管理：从当前源最近观看中删除一个频道 */
+    fun removeRecentChannel(channelId: String) {
+        val subId = activeSubId ?: return
+        val cur = recentListFor(subId)
+        if (channelId !in cur) return
+        saveRecentFor(subId, cur.filter { it != channelId })
+    }
+
+    /**
+     * 最近观看管理：上移（delta = -1）/ 下移（delta = +1）调整顺序；
+     * 越界或找不到频道返回 false，否则保存并返回 true。
+     */
+    fun moveRecentChannel(channelId: String, delta: Int): Boolean {
+        val subId = activeSubId ?: return false
+        val cur = recentListFor(subId)
+        val idx = cur.indexOf(channelId)
+        if (idx < 0) return false
+        val to = idx + delta
+        if (to !in cur.indices) return false
+        val next = cur.toMutableList()
+        next.removeAt(idx)
+        next.add(to, channelId)
+        saveRecentFor(subId, next)
+        return true
+    }
+
     private fun syncHistoryWithActiveSub() {
         history = recentListFor(activeSubId)
     }

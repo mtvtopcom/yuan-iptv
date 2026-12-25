@@ -432,6 +432,9 @@ input[type=url]:focus,input[type=text]:focus,textarea:focus{border-color:var(--p
 textarea{min-height:150px;resize:vertical;line-height:1.5}
 input[type=file]{width:100%;font-size:14px;padding:10px;border:1px dashed #c9c4e2;border-radius:12px;background:#fbfaff}
 .hint{color:var(--sub);font-size:12px;margin:7px 0 0;line-height:1.5}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
+.chip{border:1px solid var(--line);background:#fbfaff;color:var(--primary);border-radius:999px;padding:7px 13px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;-webkit-tap-highlight-color:transparent}
+.chip:active{background:#eef3ff}
 .panel{margin-bottom:14px}
 .hidden{display:none}
 .field{margin:0 0 16px}
@@ -463,6 +466,13 @@ footer{text-align:center;color:#9a97ab;font-size:12px;margin-top:16px}
       <div id="panelUrl" class="panel">
         <label for="url">直播源订阅地址</label>
         <input id="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://example.com/live.txt">
+        <div class="chips" id="urlChips">
+          <button type="button" class="chip" data-v="https://">https://</button>
+          <button type="button" class="chip" data-v="http://">http://</button>
+          <button type="button" class="chip" data-v=".txt">.txt</button>
+          <button type="button" class="chip" data-v=".m3u">.m3u</button>
+          <button type="button" class="chip" data-v=".m3u8">.m3u8</button>
+        </div>
         <p class="hint">支持 http:// 或 https:// 开头的订阅地址，.m3u / .m3u8 / .txt / 无后缀均可</p>
       </div>
       <div id="panelFile" class="panel hidden">
@@ -501,6 +511,17 @@ footer{text-align:center;color:#9a97ab;font-size:12px;margin-top:16px}
   var fileInput = document.getElementById('file');
   var fileHint = document.getElementById('fileHint');
   var textInput = document.getElementById('text');
+  var urlInput = document.getElementById('url');
+  var urlChips = document.getElementById('urlChips');
+  if (urlChips && urlInput) {
+    urlChips.addEventListener('click', function(e){
+      var btn = e.target && e.target.closest ? e.target.closest('.chip') : null;
+      if (!btn) return;
+      urlInput.value = urlInput.value + (btn.getAttribute('data-v') || '');
+      urlInput.focus();
+      try { urlInput.setSelectionRange(urlInput.value.length, urlInput.value.length); } catch (err) {}
+    });
+  }
   var form = document.getElementById('form');
   var submit = document.getElementById('submit');
   var result = document.getElementById('result');

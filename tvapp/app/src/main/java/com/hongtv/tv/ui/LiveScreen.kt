@@ -99,6 +99,9 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
     var infoVisible by remember { mutableStateOf(true) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val status = controller.status
+    // 播放中缓冲诊断信息框：已出画面后出现缓冲时自动弹出，缓冲结束后短暂保留再收起
+    var bufferInfoVisible by remember { mutableStateOf(false) }
+    var bufferSinceMs by remember { mutableLongStateOf(0L) }
 
     // 自动换台：当前频道全部线路都失败时切到本分组下一个频道
     var playChannelId by remember { mutableStateOf<String?>(null) }
@@ -188,6 +191,32 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
         if (status.ready) {
             delay(2000)
             infoVisible = false
+        }
+    }
+
+    // 播放中缓冲：弹出播放信息框（线路 / 内核 / 缓冲与速率等），方便排查弱线或线路问题。
+    // 缓冲结束（恢复播放）后保留 1.8 秒再收起；切台 / 出错 / 退到加载中立即收起。
+    LaunchedEffect(channel?.id, playChannelId, status.ready, status.buffering, status.error) {
+        val ch = channel
+        val same = ch != null && playChannelId == ch.id && status.error == null
+        if (same && status.ready && status.buffering) {
+            if (!bufferInfoVisible) {
+                bufferSinceMs = System.currentTimeMillis()
+                bufferInfoVisible = true
+            }
+            return@LaunchedEffect
+        }
+        if (!bufferInfoVisible) return@LaunchedEffect
+        if (same && status.ready && !status.buffering) {
+            delay(1800)
+            val st = controller.status
+            if (!(st.ready && st.buffering && st.error == null)) {
+                bufferInfoVisible = false
+                bufferSinceMs = 0L
+            }
+        } else {
+            bufferInfoVisible = false
+            bufferSinceMs = 0L
         }
     }
 
@@ -441,10 +470,18 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
         }
     }
 
-    // 菜单面板子项（依分类实时计算）
-    val menuCategories = listOf("切换线路", "播放解码", "画面比例", "其他设置")
+    // 菜单面板子项（依分类实时计算）；分类 0「收藏频道」无二级菜单，直接在分类上按 OK 收藏/取消收藏
+    val menuCategories = listOf("收藏频道", "切换线路", "播放解码", "画面比例", "其他设置")
+    val currentFavorite = channel != null && channel.id in vm.favorites
+    fun toggleCurrentFavorite() {
+        val ch = vm.activeChannel ?: return
+        val add = ch.id !in vm.favorites
+        vm.toggleFavorite(ch.id)
+        noticeText = if (add) "已加入收藏：${ch.name}" else "已取消收藏：${ch.name}"
+    }
     val menuEntries: List<MenuItemUi> = when (menuCategory) {
-        0 -> channel?.lines?.mapIndexed { i, line ->
+        0 -> emptyList()
+        1 -> channel?.lines?.mapIndexed { i, line ->
             MenuItemUi(
                 label = "%02d %s".format(i + 1, qualityTag(line.url)),
                 checked = i == controller.lineIndex,
@@ -455,7 +492,7 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
                 }
             )
         } ?: emptyList()
-        1 -> listOf(
+        2 -> listOf(
             MenuItemUi("IJK硬解", checked = settings.playerCore == "IJK" && !settings.ijkSoftDecode) {
                 vm.updateSettings(vm.settings.copy(playerCore = "IJK", ijkSoftDecode = false))
             },
@@ -466,7 +503,7 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
                 vm.updateSettings(vm.settings.copy(playerCore = "MEDIA3"))
             }
         )
-        2 -> listOf(
+        3 -> listOf(
             MenuItemUi("全屏拉伸", checked = settings.aspectRatio == "FILL") {
                 vm.updateSettings(vm.settings.copy(aspectRatio = "FILL"))
             },
@@ -571,7 +608,11 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
                             true
                         }
                         event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter -> {
-                            if (menuFocusOptions) menuEntries.getOrNull(menuOption)?.onSelect?.invoke()
+                            when {
+                                menuFocusOptions -> menuEntries.getOrNull(menuOption)?.onSelect?.invoke()
+                                // 分类 0「收藏频道」：无二级菜单，直接在分类上按 OK 收藏 / 取消收藏
+                                menuCategory == 0 -> toggleCurrentFavorite()
+                            }
                             true
                         }
                         else -> true
@@ -739,7 +780,24 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
                     settings = settings,
                     programs = programs,
                     now = now,
+                    isFavorite = currentFavorite,
                     modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+
+            // 播放中缓冲：自动弹出播放信息框（左上角，避开右上角时钟与底部信息栏）
+            if (bufferInfoVisible && !drawerOpen) {
+                BufferInfoPanel(
+                    channel = channel,
+                    lineIndex = controller.lineIndex,
+                    lineCount = channel.lines.size,
+                    status = status,
+                    settings = settings,
+                    bufferingCount = controller.bufferingCount,
+                    bufferedSec = if (bufferSinceMs > 0) ((now - bufferSinceMs) / 1000L).coerceAtLeast(0L) else 0L,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 24.dp, top = 72.dp)
                 )
             }
         }
@@ -780,7 +838,32 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
                     modifier = Modifier.weight(1f).fillMaxHeight().padding(end = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (menuEntries.isEmpty()) {
+                    if (menuCategory == 0) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                channel?.name ?: "",
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                if (currentFavorite) "★ 已收藏" else "未收藏",
+                                color = if (currentFavorite) Color(0xFFFFD54F) else Color.White.copy(alpha = 0.7f),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                if (currentFavorite) "再按 OK 取消收藏" else "按 OK 加入收藏",
+                                color = Color.White.copy(alpha = 0.6f),
+                                fontSize = 12.sp
+                            )
+                        }
+                    } else if (menuEntries.isEmpty()) {
                         Text(
                             "该频道暂无可用线路",
                             color = Color.White.copy(alpha = 0.6f),
@@ -820,6 +903,7 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
                 ) {
                     menuCategories.forEachIndexed { idx, label ->
                         val focused = !menuFocusOptions && menuCategory == idx
+                        val favLabel = idx == 0 && currentFavorite
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -829,8 +913,8 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
                             contentAlignment = Alignment.CenterStart
                         ) {
                             Text(
-                                label,
-                                color = Color.White,
+                                if (favLabel) "★ $label" else label,
+                                color = if (favLabel && !focused) Color(0xFFFFD54F) else Color.White,
                                 fontSize = 15.sp,
                                 fontWeight = if (focused) FontWeight.Medium else FontWeight.Normal,
                                 maxLines = 1,
@@ -862,8 +946,11 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
         if (notice != null) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = if (autoHint != null) 66.dp else 22.dp)
+                    .align(if (menuOpen) Alignment.TopStart else Alignment.TopCenter)
+                    .padding(
+                        start = if (menuOpen) 40.dp else 0.dp,
+                        top = if (autoHint != null) 66.dp else 22.dp
+                    )
                     .clip(RoundedCornerShape(50))
                     .background(Color(0xDD1A1A22))
                     .padding(horizontal = 18.dp, vertical = 8.dp)
@@ -897,6 +984,7 @@ private fun LiveInfoBar(
     settings: AppSettings,
     programs: List<EpgProgram>,
     now: Long,
+    isFavorite: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val current = programs.currentAt(now)
@@ -940,6 +1028,7 @@ private fun LiveInfoBar(
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (isFavorite) DarkBadge("★ 已收藏", highlight = true)
                 if (lines > 1) DarkBadge("${lineIndex + 1}/$lines")
                 if (status.resolution.isNotBlank()) DarkBadge(status.resolution)
                 DarkBadge(status.audio)
@@ -1008,6 +1097,89 @@ private fun LiveInfoBar(
             }
         }
     }
+}
+
+@Composable
+private fun BufferInfoPanel(
+    channel: Channel,
+    lineIndex: Int,
+    lineCount: Int,
+    status: PlaybackStatus,
+    settings: AppSettings,
+    bufferingCount: Int,
+    bufferedSec: Long,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val lineUrl = channel.lines.getOrNull(lineIndex)?.url.orEmpty()
+    val coreLabel = when (status.core) {
+        "MEDIA3" -> "Media3 (EXO)"
+        "IJK" -> if (settings.ijkSoftDecode) "IJK 软解" else "IJK 硬解"
+        else -> "—"
+    }
+    val visualText = listOfNotNull(
+        status.resolution.ifBlank { "分辨率未知" },
+        status.audio,
+        if (status.bitrateMbps > 0) "%.2fMbps".format(status.bitrateMbps) else null,
+        if (status.speedKBps > 0) "${status.speedKBps}KB/s" else null
+    ).joinToString(" · ")
+    val positionText = buildString {
+        append("播放 ").append(formatPlaybackPos(status.positionMs))
+        if (status.bufferedMs >= 0) {
+            val ahead = (status.bufferedMs - status.positionMs).coerceAtLeast(0L)
+            append(" · 缓冲余量 ").append(formatPlaybackPos(ahead))
+        }
+        if (status.liveOffsetMs >= 0) {
+            append(" · 距直播 ").append(status.liveOffsetMs / 1000L).append("s")
+        }
+    }
+    Column(
+        modifier = modifier
+            .width(430.dp)
+            .clip(shape)
+            .background(Color(0xE816161E))
+            .border(1.dp, Color(0xFFFFB74D).copy(alpha = 0.6f), shape)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CircularProgressIndicator(color = Color(0xFFFFD54F), strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+            Text("缓冲中 · 播放信息", color = Color(0xFFFFD54F), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.weight(1f))
+            Text("已缓冲 ${bufferedSec} 秒", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+        }
+        BufferInfoRow("频道", "${channel.name}（${channel.group}）")
+        BufferInfoRow("线路", "${lineIndex + 1}/$lineCount · ${qualityTag(lineUrl)} · $lineUrl")
+        BufferInfoRow("内核", "$coreLabel · 缓冲次数 $bufferingCount")
+        BufferInfoRow("画面", visualText)
+        BufferInfoRow("位置", positionText)
+        BufferInfoRow("状态", if (status.ready) "已出画面 · 持续缓冲且位置不推进 12 秒将自动重连/换线" else "加载中…")
+    }
+}
+
+@Composable
+private fun BufferInfoRow(label: String, value: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Text(label, color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp, modifier = Modifier.width(36.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            value,
+            color = Color.White.copy(alpha = 0.92f),
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+private fun formatPlaybackPos(ms: Long): String {
+    val total = (ms / 1000L).coerceAtLeast(0L)
+    val h = total / 3600L
+    val m = (total % 3600L) / 60L
+    val s = total % 60L
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
 }
 
 @Composable

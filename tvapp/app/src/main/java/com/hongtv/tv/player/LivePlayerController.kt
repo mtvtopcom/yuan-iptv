@@ -38,7 +38,13 @@ data class PlaybackStatus(
     val bitrateMbps: Double = 0.0,
     val speedKBps: Int = 0,
     val resolution: String = "",
-    val audio: String = "立体声"
+    val audio: String = "立体声",
+    /** 当前播放位置（毫秒），用于缓冲诊断信息框 */
+    val positionMs: Long = 0L,
+    /** 已缓冲到的位置（毫秒），IJK 不支持时为 -1 */
+    val bufferedMs: Long = -1L,
+    /** 距直播边缘的延迟（毫秒），非直播/不支持时为 -1 */
+    val liveOffsetMs: Long = -1L
 )
 
 /**
@@ -287,12 +293,11 @@ class LivePlayerController(private val context: Context) {
             val pos = p.currentPosition.coerceAtLeast(0L)
             val dur = p.duration
             // 部分 HLS 直播的 liveOffset/时长是异常大值（实测出现过 3 千万秒），超过 12 小时视为不可用
-            val saneLimit = 12L * 3600L * 1000L
             val rawOffset = p.currentLiveOffset
-            val liveOffset = if (rawOffset != C.TIME_UNSET && rawOffset in 0L..saneLimit) rawOffset else -1L
+            val liveOffset = if (rawOffset != C.TIME_UNSET && rawOffset in 0L..SANE_LIVE_LIMIT_MS) rawOffset else -1L
             val liveEdge = when {
                 liveOffset >= 0L -> pos + liveOffset
-                dur != C.TIME_UNSET && dur in 1L..saneLimit -> dur
+                dur != C.TIME_UNSET && dur in 1L..SANE_LIVE_LIMIT_MS -> dur
                 else -> -1L
             }
             // 连按合并：上一次 seek 后短时间内继续按，以上次目标为基准累加
@@ -692,14 +697,28 @@ class LivePlayerController(private val context: Context) {
                 }
                 lastBuffered = buffered
                 lastTick = now
+                val pos = runCatching { p.currentPosition }.getOrDefault(0L).coerceAtLeast(0L)
+                val liveOffset = runCatching {
+                    val raw = p.currentLiveOffset
+                    if (raw != C.TIME_UNSET && raw in 0L..SANE_LIVE_LIMIT_MS) raw else -1L
+                }.getOrDefault(-1L)
                 if (vf != null && vf.width > 0) {
                     status = status.copy(
                         bitrateMbps = bitrate,
                         speedKBps = speedKbps,
-                        resolution = status.resolution.ifBlank { resolutionLabel(vf.width, vf.height) }
+                        resolution = status.resolution.ifBlank { resolutionLabel(vf.width, vf.height) },
+                        positionMs = pos,
+                        bufferedMs = buffered.coerceAtLeast(0L),
+                        liveOffsetMs = liveOffset
                     )
                 } else {
-                    status = status.copy(bitrateMbps = bitrate, speedKBps = speedKbps)
+                    status = status.copy(
+                        bitrateMbps = bitrate,
+                        speedKBps = speedKbps,
+                        positionMs = pos,
+                        bufferedMs = buffered.coerceAtLeast(0L),
+                        liveOffsetMs = liveOffset
+                    )
                 }
             }
             "IJK" -> {
@@ -710,10 +729,14 @@ class LivePlayerController(private val context: Context) {
                     val res = if (p.videoWidth > 0 && p.videoHeight > 0) {
                         resolutionLabel(p.videoWidth, p.videoHeight)
                     } else status.resolution
+                    val pos = runCatching { p.currentPosition }.getOrDefault(0L).coerceAtLeast(0L)
                     status = status.copy(
                         bitrateMbps = bitrate,
                         speedKBps = speed,
-                        resolution = res
+                        resolution = res,
+                        positionMs = pos,
+                        bufferedMs = -1L,
+                        liveOffsetMs = -1L
                     )
                 } catch (_: Throwable) {
                 }
@@ -882,5 +905,6 @@ class LivePlayerController(private val context: Context) {
         private const val SEEK_RECOVER_MS = 4_500L
         private const val SEEK_MERGE_MS = 700L
         private const val SEEK_EDGE_MARGIN_MS = 1_500L
+        private const val SANE_LIVE_LIMIT_MS = 12L * 3600L * 1000L
     }
 }

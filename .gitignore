@@ -33,3 +33,6 @@ local.properties
 /千寻TV内置源地址.txt
 /千寻TV源清单.txt
 /apk/
+
+# WorkBuddy 项目记忆
+.workbuddy-ai/

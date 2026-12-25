@@ -1,5 +1,7 @@
 package com.hongtv.tv.ui
 
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -27,9 +30,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -54,6 +60,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,6 +69,7 @@ import com.hongtv.tv.AppViewModel
 import com.hongtv.tv.data.AppSettings
 import com.hongtv.tv.data.LogoResolver
 import com.hongtv.tv.data.Subscription
+import com.hongtv.tv.push.PushServer
 import kotlinx.coroutines.delay
 
 private data class ChoiceSpec(
@@ -173,6 +181,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
     }
     if (showAddSource) {
         AddSourceDialog(
+            vm = vm,
             onDismiss = { showAddSource = false },
             onConfirm = { name, url ->
                 showAddSource = false
@@ -616,6 +625,7 @@ private fun SourceManagerScreen(vm: AppViewModel, onBack: () -> Unit) {
     }
     if (showAdd) {
         AddSourceDialog(
+            vm = vm,
             onDismiss = { showAdd = false },
             onConfirm = { name, url ->
                 showAdd = false
@@ -957,14 +967,26 @@ private fun ChoiceDialog(
     }
 }
 
+private val URL_SHORTCUTS = listOf("https://", "http://", ".txt", ".m3u", ".m3u8")
+
 @Composable
-private fun AddSourceDialog(onDismiss: () -> Unit, onConfirm: (String, String) -> Unit) {
+private fun AddSourceDialog(
+    vm: AppViewModel,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit
+) {
     val colors = MaterialTheme.colorScheme
     var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
+    // 用 TextFieldValue 保存光标位置：快捷输入键追加文本后光标停在末尾，继续输入不会插到前缀前面
+    var urlField by remember { mutableStateOf(TextFieldValue("")) }
     var inputError by remember { mutableStateOf<String?>(null) }
+    var qrMode by remember { mutableStateOf(false) }
+    fun appendUrlToken(token: String) {
+        val text = urlField.text + token
+        urlField = TextFieldValue(text, selection = androidx.compose.ui.text.TextRange(text.length))
+    }
     fun submit() {
-        val cleanUrl = url.trim()
+        val cleanUrl = urlField.text.trim()
         if (cleanUrl.isBlank()) {
             inputError = "请填写直播源链接"
             return
@@ -980,9 +1002,25 @@ private fun AddSourceDialog(onDismiss: () -> Unit, onConfirm: (String, String) -
     Dialog(onDismissRequest = onDismiss) {
         val dialogView = LocalView.current
         val nameFocus = remember { FocusRequester() }
+        val urlFocus = remember { FocusRequester() }
+        val qrFocus = remember { FocusRequester() }
+        val firstChipFocus = remember { FocusRequester() }
+        val cancelFocus = remember { FocusRequester() }
+        val qrBackFocus = remember { FocusRequester() }
+        var qrShown by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             nameFocus.requestFocusWhenReady(attempts = 30, view = dialogView)
             runCatching { kb?.show() }
+        }
+        LaunchedEffect(qrMode) {
+            if (qrMode) {
+                qrShown = true
+                runCatching { kb?.hide() }
+                qrBackFocus.requestFocusWhenReady(attempts = 30, view = dialogView)
+            } else if (qrShown) {
+                nameFocus.requestFocusWhenReady(attempts = 30, view = dialogView)
+                runCatching { kb?.show() }
+            }
         }
         Column(
             modifier = Modifier
@@ -991,42 +1029,259 @@ private fun AddSourceDialog(onDismiss: () -> Unit, onConfirm: (String, String) -
                 .background(colors.surface)
                 .padding(22.dp)
         ) {
-            Text("添加订阅源", fontSize = 19.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
-            Spacer(Modifier.height(4.dp))
-            Text("填写 M3U / M3U8 / TXT 等播放列表地址（支持 http/https）", fontSize = 12.sp, color = colors.onSurfaceVariant)
-            Spacer(Modifier.height(14.dp))
-            FieldLabel("名称")
-            InputField(
-                value = name,
-                onValueChange = { name = it; inputError = null },
-                placeholder = "例如：我的直播源",
-                modifier = Modifier.fillMaxWidth().focusRequester(nameFocus),
-                imeAction = ImeAction.Next
-            )
-            Spacer(Modifier.height(12.dp))
-            FieldLabel("链接")
-            InputField(
-                value = url,
-                onValueChange = { url = it; inputError = null },
-                placeholder = "https://example.com/playlist.txt",
-                modifier = Modifier.fillMaxWidth(),
-                imeAction = ImeAction.Done,
-                onDone = { submit() }
-            )
-            inputError?.let { err ->
-                Spacer(Modifier.height(8.dp))
-                Text(err, fontSize = 12.sp, color = colors.error)
-            }
-            Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TvPill("取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                TvPill(
-                    "添加",
-                    onClick = { submit() },
-                    primary = true,
-                    modifier = Modifier.weight(1f)
+            if (qrMode) {
+                QrAddSourcePanel(
+                    vm = vm,
+                    backFocus = qrBackFocus,
+                    onBackManual = { qrMode = false },
+                    onCancel = onDismiss,
+                    onPushed = { sub ->
+                        vm.say("已添加「${sub.name}」")
+                        onDismiss()
+                    }
                 )
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("添加订阅源", fontSize = 19.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
+                    Spacer(Modifier.weight(1f))
+                    TvPill(
+                        "手机扫码添加",
+                        onClick = { qrMode = true },
+                        modifier = Modifier
+                            .focusRequester(qrFocus)
+                            .focusProperties { down = nameFocus },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text("填写 M3U / M3U8 / TXT 等播放列表地址（支持 http/https）", fontSize = 12.sp, color = colors.onSurfaceVariant)
+                Spacer(Modifier.height(14.dp))
+                FieldLabel("名称")
+                InputField(
+                    value = name,
+                    onValueChange = { name = it; inputError = null },
+                    placeholder = "例如：我的直播源",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onPreviewKeyEvent { e ->
+                            if (e.type == KeyEventType.KeyDown) {
+                                when (e.key) {
+                                    Key.DirectionDown -> {
+                                        // 遥控器下移直达快捷输入键（不经过链接输入框，避免系统输入法自动弹出挡住按钮）
+                                        firstChipFocus.requestFocus()
+                                        true
+                                    }
+                                    Key.DirectionUp -> {
+                                        qrFocus.requestFocus()
+                                        true
+                                    }
+                                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                        runCatching { kb?.show() }
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            } else false
+                        }
+                        .focusRequester(nameFocus),
+                    imeAction = ImeAction.Next,
+                    showKeyboardOnFocus = false
+                )
+                Spacer(Modifier.height(12.dp))
+                FieldLabel("链接")
+                UrlInputField(
+                    value = urlField,
+                    onValueChange = { urlField = it; inputError = null },
+                    placeholder = "https://example.com/playlist.txt",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onPreviewKeyEvent { e ->
+                            if (e.type == KeyEventType.KeyDown) {
+                                when (e.key) {
+                                    Key.DirectionDown -> {
+                                        firstChipFocus.requestFocus()
+                                        true
+                                    }
+                                    Key.DirectionUp -> {
+                                        nameFocus.requestFocus()
+                                        true
+                                    }
+                                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                        runCatching { kb?.show() }
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            } else false
+                        }
+                        .focusRequester(urlFocus),
+                    imeAction = ImeAction.Done,
+                    onDone = { submit() },
+                    showKeyboardOnFocus = false
+                )
+                Spacer(Modifier.height(8.dp))
+                // 快捷输入键：点击把文本直接追加到链接输入框，方便电视遥控器 / 手机输入
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    URL_SHORTCUTS.forEachIndexed { index, token ->
+                        TvPill(
+                            text = token,
+                            onClick = {
+                                appendUrlToken(token)
+                                inputError = null
+                            },
+                            modifier = Modifier
+                                .then(if (index == 0) Modifier.focusRequester(firstChipFocus) else Modifier)
+                                .focusProperties {
+                                    up = urlFocus
+                                    down = cancelFocus
+                                },
+                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+                inputError?.let { err ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(err, fontSize = 12.sp, color = colors.error)
+                }
+                Spacer(Modifier.height(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TvPill(
+                        "取消",
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(cancelFocus)
+                            .focusProperties { up = firstChipFocus },
+                    )
+                    TvPill(
+                        "添加",
+                        onClick = { submit() },
+                        primary = true,
+                        modifier = Modifier.weight(1f).focusProperties { up = firstChipFocus }
+                    )
+                }
             }
+        }
+    }
+}
+
+/** 添加订阅源弹窗的扫码模式：电视起局域网推送页，手机扫码打开后提交直播源即自动入库 */
+@Composable
+private fun QrAddSourcePanel(
+    vm: AppViewModel,
+    backFocus: FocusRequester,
+    onBackManual: () -> Unit,
+    onCancel: () -> Unit,
+    onPushed: (Subscription) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    var serverUrl by remember { mutableStateOf<String?>(null) }
+    var serverError by remember { mutableStateOf<String?>(null) }
+    var visitIp by remember { mutableStateOf<String?>(null) }
+    var tlsWarn by remember { mutableStateOf(false) }
+    var accepted by remember { mutableStateOf<Subscription?>(null) }
+    DisposableEffect(Unit) {
+        val main = Handler(Looper.getMainLooper())
+        val server = PushServer(
+            onPush = { payload ->
+                main.post {
+                    val sub = vm.addPushedSubscription(payload.name, payload.url, payload.content)
+                    if (sub != null) {
+                        accepted = sub
+                        onPushed(sub)
+                    }
+                }
+            },
+            onVisit = { ip -> main.post { visitIp = ip } },
+            onTls = { main.post { tlsWarn = true } }
+        )
+        try {
+            val port = server.start()
+            val ip = PushServer.findLanIp()
+            serverUrl = "http://${ip ?: "127.0.0.1"}:$port"
+        } catch (t: Throwable) {
+            serverError = t.message ?: "无法启动局域网服务"
+        }
+        onDispose {
+            main.removeCallbacksAndMessages(null)
+            server.stop()
+        }
+    }
+    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            "手机扫码添加订阅源",
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Medium,
+            color = colors.onSurface,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "手机与电视连接同一 Wi-Fi，扫码打开后台页面，填写直播源地址或上传文件，推送后自动入库并设为当前源",
+            fontSize = 12.sp,
+            color = colors.onSurfaceVariant,
+            lineHeight = 18.sp,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(12.dp))
+        val url = serverUrl
+        if (url != null) {
+            Box(
+                modifier = Modifier
+                    .size(196.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.White)
+                    .padding(8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                QrCodeView(content = url, modifier = Modifier.fillMaxSize())
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                url,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        } else if (serverError != null) {
+            Text("局域网服务启动失败", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = colors.error)
+            Spacer(Modifier.height(4.dp))
+            Text(serverError ?: "", fontSize = 12.sp, color = colors.onSurfaceVariant)
+        } else {
+            CircularProgressIndicator(color = colors.primary, strokeWidth = 3.dp, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.height(8.dp))
+            Text("正在启动局域网服务…", fontSize = 13.sp, color = colors.onSurfaceVariant)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            when {
+                accepted != null -> "已入库：${accepted?.name}"
+                visitIp != null -> "已检测到手机访问（$visitIp），等待在手机上提交…"
+                else -> "等待手机扫码提交…"
+            },
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (visitIp != null) colors.primary else colors.onSurfaceVariant
+        )
+        if (tlsWarn) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "检测到手机用 https:// 访问，请在手机浏览器手动输入上方 http:// 地址",
+                fontSize = 12.sp,
+                color = colors.error,
+                lineHeight = 17.sp
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TvPill(
+                "返回手动输入",
+                onClick = onBackManual,
+                modifier = Modifier.weight(1f).focusRequester(backFocus)
+            )
+            TvPill("取消", onClick = onCancel, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -1096,7 +1351,8 @@ private fun InputField(
     placeholder: String,
     modifier: Modifier = Modifier,
     imeAction: ImeAction = ImeAction.Done,
-    onDone: (() -> Unit)? = null
+    onDone: (() -> Unit)? = null,
+    showKeyboardOnFocus: Boolean = true
 ) {
     val colors = MaterialTheme.colorScheme
     BasicTextField(
@@ -1109,11 +1365,46 @@ private fun InputField(
         singleLine = true,
         textStyle = TextStyle(color = colors.onSurface, fontSize = 14.sp),
         cursorBrush = SolidColor(colors.primary),
-        keyboardOptions = KeyboardOptions(imeAction = imeAction),
+        keyboardOptions = KeyboardOptions(imeAction = imeAction, showKeyboardOnFocus = showKeyboardOnFocus),
         keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
         decorationBox = { inner ->
             Box(contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty()) {
+                    Text(placeholder, fontSize = 14.sp, color = colors.onSurfaceVariant, maxLines = 1)
+                }
+                inner()
+            }
+        }
+    )
+}
+
+/** 与 InputField 样式一致，但用 TextFieldValue 控制光标位置（快捷输入键追加后光标保持在末尾） */
+@Composable
+private fun UrlInputField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    imeAction: ImeAction = ImeAction.Done,
+    onDone: (() -> Unit)? = null,
+    showKeyboardOnFocus: Boolean = true
+) {
+    val colors = MaterialTheme.colorScheme
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surfaceVariant)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        singleLine = true,
+        textStyle = TextStyle(color = colors.onSurface, fontSize = 14.sp),
+        cursorBrush = SolidColor(colors.primary),
+        keyboardOptions = KeyboardOptions(imeAction = imeAction, showKeyboardOnFocus = showKeyboardOnFocus),
+        keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
+        decorationBox = { inner ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (value.text.isEmpty()) {
                     Text(placeholder, fontSize = 14.sp, color = colors.onSurfaceVariant, maxLines = 1)
                 }
                 inner()

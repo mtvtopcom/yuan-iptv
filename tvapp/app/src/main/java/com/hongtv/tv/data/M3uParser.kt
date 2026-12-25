@@ -6,7 +6,7 @@ import java.util.Locale
  * 通用播放列表解析器：
  * - M3U / M3U8（#EXTINF / #EXTGRP / #EXTVLCOPT，含 url|User-Agent=xxx&Referer=yyy）
  * - TXT 直播源清单（每行纯 URL、频道名+URL 逗号/空格/制表符/竖线分隔、
- *   「分组,频道名,URL」三列、「序号,频道名,URL」、或带 #EXTINF 的 .txt）
+ *   「分组,频道名,URL」三列、「序号,频道名,URL」、「分组,#genre#」分组标记行、或带 #EXTINF 的 .txt）
  * - PLS（[playlist] / FileN= / TitleN=）
  * - XSPF（<playlist><track><location><title>）
  * - ASX（<asx><entry><ref href=><title>）
@@ -109,6 +109,8 @@ object M3uParser {
         var pendingLogo = ""
         var pendingHeaders = LinkedHashMap<String, String>()
         var extGroup: String? = null
+        // 「分组,#genre#」标记行设置的当前分组，后续频道沿用直到下一个分组标记
+        var genreGroup = ""
 
         fun resetPending() {
             pendingName = null
@@ -123,6 +125,13 @@ object M3uParser {
             val line = raw.trim().removePrefix("\uFEFF")
             if (line.isEmpty()) continue
 
+            // 「分组,#genre#」分组标记（DIYP / TVBox 等 TXT 源常见格式），必须在 # 注释过滤之前识别
+            val genreIdx = line.indexOf("#genre#", ignoreCase = true)
+            if (genreIdx >= 0) {
+                genreGroup = line.substring(0, genreIdx).trim().trimEnd(',', '，', '|').trim()
+                resetPending()
+                continue
+            }
             if (line.startsWith("#EXTINF", ignoreCase = true)) {
                 resetPending()
                 val attrs = HashMap<String, String>()
@@ -172,7 +181,7 @@ object M3uParser {
             val name = pendingName?.takeIf { it.isNotBlank() }
                 ?: inline.name?.takeIf { it.isNotBlank() }
                 ?: nameFromUrl(url)
-            val group = pendingGroup.ifBlank { extGroup ?: "" }.ifBlank { inline.group }
+            val group = pendingGroup.ifBlank { extGroup ?: "" }.ifBlank { inline.group }.ifBlank { genreGroup }
             val headers = LinkedHashMap<String, String>().apply {
                 putAll(pendingHeaders)
                 putAll(urlHeaders)

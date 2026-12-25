@@ -75,6 +75,7 @@ fun HomeScreen(
     onOpenLive: () -> Unit,
     onOpenChannels: () -> Unit,
     onOpenFavorites: () -> Unit,
+    onOpenRecentManage: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenEpg: () -> Unit,
     onOpenSearch: () -> Unit,
@@ -267,7 +268,7 @@ fun HomeScreen(
                         NavItem("节目单", Icons.Default.DateRange, badge = "BETA", onClick = onOpenEpg),
                         NavItem("搜索", Icons.Default.Search, onClick = onOpenSearch),
                         NavItem("设置", Icons.Default.Settings, onClick = onOpenSettings),
-                        NavItem("多屏同播", Icons.Default.Menu, onClick = { onOpenPlaceholder("多屏同播") }),
+                        NavItem("最近播放", Icons.Default.Menu, onClick = onOpenRecentManage),
                         NavItem("推送", Icons.Default.Notifications, onClick = onOpenPush),
                         NavItem("关于", Icons.Default.Info, onClick = { onOpenPlaceholder("关于") })
                     )
@@ -290,7 +291,7 @@ fun HomeScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            // 最近观看
+            // 最近观看（标题保持原样纯文本；管理入口在右侧导航「最近播放」）
             Text(
                 "最近观看",
                 fontSize = 13.sp,

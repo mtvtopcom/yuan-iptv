@@ -329,7 +329,7 @@ private fun PushStep(index: String, text: String) {
 }
 
 @Composable
-private fun QrCodeView(content: String, modifier: Modifier = Modifier) {
+internal fun QrCodeView(content: String, modifier: Modifier = Modifier) {
     val matrix = remember(content) {
         runCatching {
             val hints = mapOf(
