@@ -23,7 +23,7 @@
 | 构建环境 | JDK 17、Android SDK Platform 35、Build-Tools 36、Gradle Wrapper 8.11.1；`tvapp/local.properties` 中 `sdk.dir` 指向本机 SDK（已 gitignore） |
 | 编译配置 | `minSdk 23`、`targetSdk 34`、`compileSdk 35`；`abiFilters = armeabi-v7a, arm64-v8a`（**优先 32 位**） |
 | 测试电视 D2 | `192.168.1.88:5555`，小米电视 / Android 14 / `armeabi-v7a` 纯 32 位 / 1920×1080 density 320 / 当前已装正式版 v1.0.4，用户数据完整保留 |
-| 测试电视 D1 | `192.168.1.123:5555`，MiTV-MFTR0 / Android 11 / `armeabi-v7a` 纯 32 位 / 当前已装正式版 v1.0.4（覆盖安装，数据保留） |
+| 测试电视 D1 | `192.168.1.123:5555`，MiTV-MFTR0 / Android 11 / `armeabi-v7a` 纯 32 位 / 上次已装正式版 v1.0.3；2026-12-26 发版时离线，v1.0.4 待唤醒后覆盖安装 |
 | 测试 Wi-Fi | SSID `7789`，电视 D2 `192.168.1.88`、D1 `192.168.1.123`、测试手机 `192.168.1.37` |
 | 开源仓库 | `https://github.com/mtvtopcom/yuan-iptv`（`origin`，默认分支 `main`）；Release `v1.0.1` 资产 `YuanZhiBoTV-v1.0.1-release.apk`（保留历史 `v1.0.0` debug 版） |
 | 项目许可 | 原创代码与文档：`MIT OR Apache-2.0`（`LICENSE` / `LICENSE-MIT` / `LICENSE-APACHE`，Copyright (c) 2026 mtvtopcom）；第三方组件不在双许可范围，见第 10 节 |
