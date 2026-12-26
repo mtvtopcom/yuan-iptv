@@ -56,7 +56,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -64,7 +63,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.hongtv.tv.AppViewModel
 import com.hongtv.tv.data.AppSettings
 import com.hongtv.tv.data.LogoResolver
@@ -90,17 +88,36 @@ private val categories = listOf(
 )
 
 @Composable
-fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
+fun SettingsScreen(
+    vm: AppViewModel,
+    onBack: () -> Unit,
+    initialSubPage: String? = null
+) {
     val colors = MaterialTheme.colorScheme
     var category by remember { mutableStateOf("sources") }
-    var subPage by remember { mutableStateOf<String?>(null) }
+    // 从「管理订阅源」进入时直接落到订阅源管理页，无需在设置分类页再点一次
+    var subPage by remember { mutableStateOf(initialSubPage) }
     var choice by remember { mutableStateOf<ChoiceSpec?>(null) }
-    var showAddSource by remember { mutableStateOf(false) }
     var editEpgUrl by remember { mutableStateOf(false) }
     var editLogoProvider by remember { mutableStateOf(false) }
-    // 订阅源管理页
+    // 订阅源管理页 / 添加订阅源页
     if (subPage == "sources") {
-        SourceManagerScreen(vm = vm, onBack = { subPage = null })
+        SourceManagerScreen(
+            vm = vm,
+            onBack = { if (initialSubPage == "sources") onBack() else subPage = null },
+            onAddSource = { subPage = "add-source" }
+        )
+        return
+    }
+    if (subPage == "add-source") {
+        AddSourceScreen(
+            vm = vm,
+            onBack = { subPage = "sources" },
+            onConfirm = { name, url ->
+                subPage = "sources"
+                vm.addSubscription(name, url)
+            }
+        )
         return
     }
 
@@ -176,16 +193,6 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
             onSelect = { v ->
                 spec.onSelect(v)
                 choice = null
-            }
-        )
-    }
-    if (showAddSource) {
-        AddSourceDialog(
-            vm = vm,
-            onDismiss = { showAddSource = false },
-            onConfirm = { name, url ->
-                showAddSource = false
-                vm.addSubscription(name, url)
             }
         )
     }
@@ -538,18 +545,27 @@ private fun ControlCategory(vm: AppViewModel, onChoice: (ChoiceSpec) -> Unit) {
 // ---------------- 订阅源管理 ----------------
 
 @Composable
-private fun SourceManagerScreen(vm: AppViewModel, onBack: () -> Unit) {
+private fun SourceManagerScreen(
+    vm: AppViewModel,
+    onBack: () -> Unit,
+    onAddSource: () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
     BackHandler { onBack() }
     var actionTarget by remember { mutableStateOf<Subscription?>(null) }
-    var showAdd by remember { mutableStateOf(false) }
     val addFocus = remember { FocusRequester() }
-    LaunchedEffect(vm.subscriptions.size) {
+    val backFocus = remember { FocusRequester() }
+    // 从「管理订阅源」直接进本页时没有上游焦点，须显式请求初始焦点
+    LaunchedEffect(Unit) {
+        if (vm.subscriptions.isEmpty()) addFocus.requestFocusWhenReady(attempts = 30)
+        else backFocus.requestFocusWhenReady(attempts = 30)
+    }
+    LaunchedEffect(vm.subscriptions.isEmpty()) {
         if (vm.subscriptions.isEmpty()) addFocus.requestFocusWhenReady(attempts = 30)
     }
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TvPill("← 返回", onClick = onBack)
+            TvPill("← 返回", onClick = onBack, modifier = Modifier.focusRequester(backFocus))
             Text("设置 / 订阅源与节目单 / 订阅源", fontSize = 14.sp, color = colors.onSurfaceVariant)
             Spacer(Modifier.weight(1f))
             if (vm.loading) {
@@ -562,8 +578,9 @@ private fun SourceManagerScreen(vm: AppViewModel, onBack: () -> Unit) {
             Spacer(Modifier.weight(1f))
             TvPill(
                 "＋ 添加订阅源",
-                onClick = { showAdd = true },
+                onClick = onAddSource,
                 primary = true,
+                modifier = Modifier.focusRequester(addFocus),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
             )
         }
@@ -623,27 +640,43 @@ private fun SourceManagerScreen(vm: AppViewModel, onBack: () -> Unit) {
             onDeleted = { actionTarget = null }
         )
     }
-    if (showAdd) {
-        AddSourceDialog(
-            vm = vm,
-            onDismiss = { showAdd = false },
-            onConfirm = { name, url ->
-                showAdd = false
-                vm.addSubscription(name, url)
-            }
-        )
-    }
 }
 
 @Composable
 private fun SourceActionDialog(vm: AppViewModel, sub: Subscription, onDismiss: () -> Unit, onDeleted: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     var confirmingDelete by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = onDismiss) {
-        val dialogView = LocalView.current
-        val initialFocus = remember { FocusRequester() }
-        LaunchedEffect(Unit) {
-            initialFocus.requestFocusWhenReady(attempts = 30, view = dialogView)
+    ModalOverlay(onDismiss = onDismiss) {
+        val canActivate = sub.id != vm.activeSubId
+        val btnCount = if (canActivate) 4 else 3
+        // 该电视上 Dialog 窗口内 onFocusChanged 不回调、默认焦点查找失效：
+        // 方向键用 onPreviewKeyEvent 手动 requestFocus，焦点高亮用显式索引 focusedOverride 驱动
+        val btnFocus = remember(sub.id, canActivate) { List(btnCount) { FocusRequester() } }
+        var focusIdx by remember(sub.id, canActivate) { mutableStateOf(0) }
+        LaunchedEffect(sub.id, canActivate) {
+            btnFocus.getOrNull(focusIdx.coerceIn(0, btnCount - 1))
+                ?.requestFocusWhenReady(attempts = 30)
+        }
+        fun moveTo(target: Int) {
+            val i = target.coerceIn(0, btnCount - 1)
+            if (i == focusIdx) return
+            focusIdx = i
+            runCatching { btnFocus[i].requestFocus() }
+        }
+        // onPreviewKeyEvent 必须挂在焦点节点自身（TvPill 的 modifier）上，挂普通父容器收不到按键
+        fun onKey(e: KeyEvent): Boolean {
+            if (e.type != KeyEventType.KeyDown) return false
+            return when (e.key) {
+                Key.DirectionDown -> {
+                    moveTo(focusIdx + 1)
+                    true
+                }
+                Key.DirectionUp -> {
+                    moveTo(focusIdx - 1)
+                    true
+                }
+                else -> false
+            }
         }
         Column(
             modifier = Modifier
@@ -661,18 +694,24 @@ private fun SourceActionDialog(vm: AppViewModel, sub: Subscription, onDismiss: (
             )
             Spacer(Modifier.height(14.dp))
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                if (sub.id != vm.activeSubId) {
+                if (canActivate) {
                     TvPill("设为当前并刷新", onClick = {
                         vm.setActiveSubscription(sub.id)
                         vm.refreshActive(true)
                         onDismiss()
-                    }, primary = true, modifier = Modifier.fillMaxWidth().focusRequester(initialFocus))
+                    }, primary = true,
+                        modifier = Modifier.fillMaxWidth().focusRequester(btnFocus[0]).onPreviewKeyEvent(::onKey),
+                        focusedOverride = focusIdx == 0)
                 }
+                val refreshIdx = if (canActivate) 1 else 0
+                val deleteIdx = refreshIdx + 1
+                val backIdx = deleteIdx + 1
                 TvPill("刷新此源", onClick = {
                     if (sub.id != vm.activeSubId) vm.setActiveSubscription(sub.id)
                     vm.refreshActive(true)
                     onDismiss()
-                }, modifier = Modifier.fillMaxWidth().then(if (sub.id == vm.activeSubId) Modifier.focusRequester(initialFocus) else Modifier))
+                }, modifier = Modifier.fillMaxWidth().focusRequester(btnFocus[refreshIdx]).onPreviewKeyEvent(::onKey),
+                    focusedOverride = focusIdx == refreshIdx)
                 TvPill(
                     if (confirmingDelete) "再点一次确认删除" else "删除订阅源",
                     onClick = {
@@ -684,15 +723,32 @@ private fun SourceActionDialog(vm: AppViewModel, sub: Subscription, onDismiss: (
                             vm.say("已删除「${sub.name}」")
                         }
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().focusRequester(btnFocus[deleteIdx]).onPreviewKeyEvent(::onKey),
+                    focusedOverride = focusIdx == deleteIdx
                 )
-                TvPill("返回", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+                TvPill("返回", onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth().focusRequester(btnFocus[backIdx]).onPreviewKeyEvent(::onKey),
+                    focusedOverride = focusIdx == backIdx)
             }
         }
     }
 }
 
 // ---------------- 通用设置组件 ----------------
+
+/** 该电视上独立 Dialog 窗口重组后不重绘、onFocusChanged 不回调，设置页弹窗统一用页面内遮罩浮层 */
+@Composable
+private fun ModalOverlay(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    BackHandler(onBack = onDismiss)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99000000)),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+    }
+}
 
 @Composable
 private fun SectionTitle(text: String) {
@@ -924,12 +980,37 @@ private fun ChoiceDialog(
     onSelect: (String) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    Dialog(onDismissRequest = onDismiss) {
-        val dialogView = LocalView.current
-        // Dialog 是独立窗口/组合，FocusRequester 必须在 Dialog 组合内创建才能绑定到弹窗内节点
-        val firstFocus = remember { FocusRequester() }
-        LaunchedEffect(Unit) {
-            firstFocus.requestFocusWhenReady(attempts = 30, view = dialogView)
+    ModalOverlay(onDismiss = onDismiss) {
+        val cancelIdx = options.size
+        val total = options.size + 1
+        // 该电视上 Dialog 窗口内 onFocusChanged 不回调、默认焦点查找失效：
+        // 方向键用 onPreviewKeyEvent 手动 requestFocus，焦点高亮用显式索引 focusedOverride 驱动
+        val itemFocus = remember(options.size) { List(total) { FocusRequester() } }
+        var focusIdx by remember(options.size) { mutableStateOf(0) }
+        LaunchedEffect(options.size) {
+            itemFocus.getOrNull(focusIdx.coerceIn(0, total - 1))
+                ?.requestFocusWhenReady(attempts = 30)
+        }
+        fun moveTo(target: Int) {
+            val i = target.coerceIn(0, total - 1)
+            if (i == focusIdx) return
+            focusIdx = i
+            runCatching { itemFocus[i].requestFocus() }
+        }
+        // onPreviewKeyEvent 必须挂在焦点节点自身（TvCard/TvPill 的 modifier）上，挂普通父容器收不到按键
+        fun onKey(e: KeyEvent): Boolean {
+            if (e.type != KeyEventType.KeyDown) return false
+            return when (e.key) {
+                Key.DirectionDown -> {
+                    moveTo(focusIdx + 1)
+                    true
+                }
+                Key.DirectionUp -> {
+                    moveTo(focusIdx - 1)
+                    true
+                }
+                else -> false
+            }
         }
         Column(
             modifier = Modifier
@@ -943,8 +1024,12 @@ private fun ChoiceDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 options.forEachIndexed { index, (value, label) ->
                     TvCard(
-                        modifier = (if (index == 0) Modifier.focusRequester(firstFocus) else Modifier).fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(itemFocus[index])
+                            .onPreviewKeyEvent(::onKey),
                         selected = value == current,
+                        focusedOverride = focusIdx == index,
                         onClick = { onSelect(value) },
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
                     ) {
@@ -962,20 +1047,30 @@ private fun ChoiceDialog(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            TvPill("取消", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+            TvPill(
+                "取消",
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(itemFocus[cancelIdx])
+                    .onPreviewKeyEvent(::onKey),
+                focusedOverride = focusIdx == cancelIdx
+            )
         }
     }
 }
 
-private val URL_SHORTCUTS = listOf("https://", "http://", ".txt", ".m3u", ".m3u8")
+private val URL_SHORTCUTS = listOf("https://", "http://", ".txt", ".m3u", ".m3u8", ".", "/", ":")
 
+/** 添加订阅源页面：链接必填在前、名称选填在后，链接下方提供快捷输入键 */
 @Composable
-private fun AddSourceDialog(
+private fun AddSourceScreen(
     vm: AppViewModel,
-    onDismiss: () -> Unit,
+    onBack: () -> Unit,
     onConfirm: (String, String) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    BackHandler(onBack = onBack)
     var name by remember { mutableStateOf("") }
     // 用 TextFieldValue 保存光标位置：快捷输入键追加文本后光标停在末尾，继续输入不会插到前缀前面
     var urlField by remember { mutableStateOf(TextFieldValue("")) }
@@ -999,79 +1094,99 @@ private fun AddSourceDialog(
         onConfirm(name.trim().ifBlank { "我的直播源" }, cleanUrl)
     }
     val kb = LocalSoftwareKeyboardController.current
-    Dialog(onDismissRequest = onDismiss) {
-        val dialogView = LocalView.current
-        val nameFocus = remember { FocusRequester() }
-        val urlFocus = remember { FocusRequester() }
-        val qrFocus = remember { FocusRequester() }
-        val firstChipFocus = remember { FocusRequester() }
-        val cancelFocus = remember { FocusRequester() }
-        val qrBackFocus = remember { FocusRequester() }
-        var qrShown by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) {
-            nameFocus.requestFocusWhenReady(attempts = 30, view = dialogView)
-            runCatching { kb?.show() }
+    val backFocus = remember { FocusRequester() }
+    val urlFocus = remember { FocusRequester() }
+    val qrFocus = remember { FocusRequester() }
+    val nameFocus = remember { FocusRequester() }
+    val firstChipFocus = remember { FocusRequester() }
+    val cancelFocus = remember { FocusRequester() }
+    val qrBackFocus = remember { FocusRequester() }
+    var qrShown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        urlFocus.requestFocusWhenReady(attempts = 30)
+        // 电视输入法会在聚焦输入框时自动弹出，进页先收起，避免遮挡下方快捷符号与名称栏
+        delay(250)
+        runCatching { kb?.hide() }
+    }
+    LaunchedEffect(qrMode) {
+        if (qrMode) {
+            qrShown = true
+            runCatching { kb?.hide() }
+            qrBackFocus.requestFocusWhenReady(attempts = 30)
+        } else if (qrShown) {
+            urlFocus.requestFocusWhenReady(attempts = 30)
+            runCatching { kb?.hide() }
         }
-        LaunchedEffect(qrMode) {
-            if (qrMode) {
-                qrShown = true
-                runCatching { kb?.hide() }
-                qrBackFocus.requestFocusWhenReady(attempts = 30, view = dialogView)
-            } else if (qrShown) {
-                nameFocus.requestFocusWhenReady(attempts = 30, view = dialogView)
-                runCatching { kb?.show() }
-            }
+    }
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TvPill("← 返回", onClick = onBack, modifier = Modifier.focusRequester(backFocus))
+            Text("设置 / 订阅源与节目单 / 添加订阅源", fontSize = 14.sp, color = colors.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            TvPill(
+                "手机扫码添加",
+                onClick = { qrMode = true },
+                modifier = Modifier
+                    .focusRequester(qrFocus)
+                    .focusProperties { down = urlFocus },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+            )
         }
-        Column(
-            modifier = Modifier
-                .width(560.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.surface)
-                .padding(22.dp)
-        ) {
-            if (qrMode) {
+        Spacer(Modifier.height(12.dp))
+        if (qrMode) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(colors.surface)
+                    .padding(28.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 QrAddSourcePanel(
                     vm = vm,
                     backFocus = qrBackFocus,
                     onBackManual = { qrMode = false },
-                    onCancel = onDismiss,
+                    onCancel = onBack,
                     onPushed = { sub ->
                         vm.say("已添加「${sub.name}」")
-                        onDismiss()
+                        onBack()
                     }
                 )
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("添加订阅源", fontSize = 19.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
-                    Spacer(Modifier.weight(1f))
-                    TvPill(
-                        "手机扫码添加",
-                        onClick = { qrMode = true },
-                        modifier = Modifier
-                            .focusRequester(qrFocus)
-                            .focusProperties { down = nameFocus },
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
-                    )
-                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(colors.surface)
+                    .padding(horizontal = 26.dp, vertical = 20.dp)
+            ) {
+                Text("添加订阅源", fontSize = 22.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
                 Spacer(Modifier.height(4.dp))
-                Text("填写 M3U / M3U8 / TXT 等播放列表地址（支持 http/https）", fontSize = 12.sp, color = colors.onSurfaceVariant)
-                Spacer(Modifier.height(14.dp))
-                FieldLabel("名称")
-                InputField(
-                    value = name,
-                    onValueChange = { name = it; inputError = null },
-                    placeholder = "例如：我的直播源",
+                Text(
+                    "填写 M3U / M3U8 / TXT 等播放列表地址（支持 http/https）；名称可留空，留空自动命名为「我的直播源」",
+                    fontSize = 12.sp,
+                    color = colors.onSurfaceVariant
+                )
+                Spacer(Modifier.height(16.dp))
+                FieldLabel("链接")
+                UrlInputField(
+                    value = urlField,
+                    onValueChange = { urlField = it; inputError = null },
+                    placeholder = "https://example.com/playlist.txt",
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusRequester(urlFocus)
                         .onPreviewKeyEvent { e ->
                             if (e.type == KeyEventType.KeyDown) {
                                 when (e.key) {
                                     Key.DirectionDown -> {
-                                        // 遥控器下移直达快捷输入键（不经过链接输入框，避免系统输入法自动弹出挡住按钮）
+                                        runCatching { kb?.hide() }
                                         firstChipFocus.requestFocus()
                                         true
                                     }
                                     Key.DirectionUp -> {
+                                        runCatching { kb?.hide() }
                                         qrFocus.requestFocus()
                                         true
                                     }
@@ -1082,42 +1197,11 @@ private fun AddSourceDialog(
                                     else -> false
                                 }
                             } else false
-                        }
-                        .focusRequester(nameFocus),
-                    imeAction = ImeAction.Next,
-                    showKeyboardOnFocus = false
-                )
-                Spacer(Modifier.height(12.dp))
-                FieldLabel("链接")
-                UrlInputField(
-                    value = urlField,
-                    onValueChange = { urlField = it; inputError = null },
-                    placeholder = "https://example.com/playlist.txt",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onPreviewKeyEvent { e ->
-                            if (e.type == KeyEventType.KeyDown) {
-                                when (e.key) {
-                                    Key.DirectionDown -> {
-                                        firstChipFocus.requestFocus()
-                                        true
-                                    }
-                                    Key.DirectionUp -> {
-                                        nameFocus.requestFocus()
-                                        true
-                                    }
-                                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                                        runCatching { kb?.show() }
-                                        true
-                                    }
-                                    else -> false
-                                }
-                            } else false
-                        }
-                        .focusRequester(urlFocus),
+                        },
                     imeAction = ImeAction.Done,
                     onDone = { submit() },
-                    showKeyboardOnFocus = false
+                    showKeyboardOnFocus = false,
+                    autoHideKeyboardOnFocus = true
                 )
                 Spacer(Modifier.height(8.dp))
                 // 快捷输入键：点击把文本直接追加到链接输入框，方便电视遥控器 / 手机输入
@@ -1133,9 +1217,9 @@ private fun AddSourceDialog(
                                 .then(if (index == 0) Modifier.focusRequester(firstChipFocus) else Modifier)
                                 .focusProperties {
                                     up = urlFocus
-                                    down = cancelFocus
+                                    down = nameFocus
                                 },
-                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
                 }
@@ -1143,21 +1227,56 @@ private fun AddSourceDialog(
                     Spacer(Modifier.height(8.dp))
                     Text(err, fontSize = 12.sp, color = colors.error)
                 }
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
+                FieldLabel("名称（选填）")
+                InputField(
+                    value = name,
+                    onValueChange = { name = it },
+                    placeholder = "例如：我的直播源（不填则使用「我的直播源」）",
+                    autoHideKeyboardOnFocus = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(nameFocus)
+                        .onPreviewKeyEvent { e ->
+                            if (e.type == KeyEventType.KeyDown) {
+                                when (e.key) {
+                                    Key.DirectionDown -> {
+                                        runCatching { kb?.hide() }
+                                        cancelFocus.requestFocus()
+                                        true
+                                    }
+                                    Key.DirectionUp -> {
+                                        runCatching { kb?.hide() }
+                                        firstChipFocus.requestFocus()
+                                        true
+                                    }
+                                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                        runCatching { kb?.show() }
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            } else false
+                        },
+                    imeAction = ImeAction.Done,
+                    onDone = { submit() },
+                    showKeyboardOnFocus = false
+                )
+                Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TvPill(
                         "取消",
-                        onClick = onDismiss,
+                        onClick = onBack,
                         modifier = Modifier
                             .weight(1f)
                             .focusRequester(cancelFocus)
-                            .focusProperties { up = firstChipFocus },
+                            .focusProperties { up = nameFocus },
                     )
                     TvPill(
                         "添加",
                         onClick = { submit() },
                         primary = true,
-                        modifier = Modifier.weight(1f).focusProperties { up = firstChipFocus }
+                        modifier = Modifier.weight(1f).focusProperties { up = nameFocus }
                     )
                 }
             }
@@ -1299,12 +1418,42 @@ private fun SingleInputDialog(
     val colors = MaterialTheme.colorScheme
     var value by remember { mutableStateOf(initial) }
     val kb = LocalSoftwareKeyboardController.current
-    Dialog(onDismissRequest = onDismiss) {
-        val dialogView = LocalView.current
-        val fieldFocus = remember { FocusRequester() }
+    ModalOverlay(onDismiss = onDismiss) {
+        // 该电视上独立 Dialog 窗口重绘/焦点异常，已改为页面内遮罩浮层：
+        // 方向键用 onPreviewKeyEvent 手动 requestFocus，按钮高亮用显式索引 focusedOverride 驱动
+        val focusList = remember { List(3) { FocusRequester() } }
+        val fieldFocus = focusList[0]
+        val cancelFocus = focusList[1]
+        val confirmFocus = focusList[2]
+        var focusIdx by remember { mutableStateOf(0) }
         LaunchedEffect(Unit) {
-            fieldFocus.requestFocusWhenReady(attempts = 30, view = dialogView)
+            fieldFocus.requestFocusWhenReady(attempts = 30)
             runCatching { kb?.show() }
+        }
+        fun moveTo(target: Int) {
+            val i = target.coerceIn(0, 2)
+            if (i == focusIdx) return
+            focusIdx = i
+            runCatching { focusList[i].requestFocus() }
+        }
+        // onPreviewKeyEvent 必须挂在焦点节点自身（TvPill 的 modifier）上，挂普通父容器收不到按键
+        fun onKey(e: KeyEvent): Boolean {
+            if (e.type != KeyEventType.KeyDown || focusIdx == 0) return false
+            return when (e.key) {
+                Key.DirectionUp, Key.DirectionDown -> {
+                    moveTo(0)
+                    true
+                }
+                Key.DirectionRight -> {
+                    if (focusIdx == 1) moveTo(2)
+                    true
+                }
+                Key.DirectionLeft -> {
+                    if (focusIdx == 2) moveTo(1)
+                    true
+                }
+                else -> false
+            }
         }
         Column(
             modifier = Modifier
@@ -1321,14 +1470,39 @@ private fun SingleInputDialog(
                 value = value,
                 onValueChange = { value = it },
                 placeholder = placeholder,
-                modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onPreviewKeyEvent { e ->
+                        if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
+                            moveTo(1)
+                            true
+                        } else false
+                    }
+                    .focusRequester(fieldFocus),
                 imeAction = ImeAction.Done,
                 onDone = { onConfirm(value) }
             )
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TvPill("取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                TvPill(confirmText, onClick = { onConfirm(value) }, primary = true, modifier = Modifier.weight(1f))
+                TvPill(
+                    "取消",
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(cancelFocus)
+                        .onPreviewKeyEvent(::onKey),
+                    focusedOverride = focusIdx == 1
+                )
+                TvPill(
+                    confirmText,
+                    onClick = { onConfirm(value) },
+                    primary = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(confirmFocus)
+                        .onPreviewKeyEvent(::onKey),
+                    focusedOverride = focusIdx == 2
+                )
             }
         }
     }
@@ -1352,13 +1526,24 @@ private fun InputField(
     modifier: Modifier = Modifier,
     imeAction: ImeAction = ImeAction.Done,
     onDone: (() -> Unit)? = null,
-    showKeyboardOnFocus: Boolean = true
+    showKeyboardOnFocus: Boolean = true,
+    autoHideKeyboardOnFocus: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
+    val kb = LocalSoftwareKeyboardController.current
+    var focused by remember { mutableStateOf(false) }
+    // 电视输入法在焦点落到输入框时会自动弹出并吃掉方向键；DPAD 进入时先收起，按 OK 再手动唤起
+    LaunchedEffect(focused, autoHideKeyboardOnFocus) {
+        if (focused && autoHideKeyboardOnFocus) {
+            delay(250)
+            runCatching { kb?.hide() }
+        }
+    }
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
             .clip(RoundedCornerShape(12.dp))
             .background(colors.surfaceVariant)
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -1387,13 +1572,23 @@ private fun UrlInputField(
     modifier: Modifier = Modifier,
     imeAction: ImeAction = ImeAction.Done,
     onDone: (() -> Unit)? = null,
-    showKeyboardOnFocus: Boolean = true
+    showKeyboardOnFocus: Boolean = true,
+    autoHideKeyboardOnFocus: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
+    val kb = LocalSoftwareKeyboardController.current
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(focused, autoHideKeyboardOnFocus) {
+        if (focused && autoHideKeyboardOnFocus) {
+            delay(250)
+            runCatching { kb?.hide() }
+        }
+    }
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
             .clip(RoundedCornerShape(12.dp))
             .background(colors.surfaceVariant)
             .padding(horizontal = 14.dp, vertical = 12.dp),

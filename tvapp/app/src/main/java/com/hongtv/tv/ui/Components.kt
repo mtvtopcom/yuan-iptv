@@ -3,6 +3,7 @@ package com.hongtv.tv.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,15 +37,19 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.hongtv.tv.AppViewModel
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
@@ -66,6 +71,7 @@ fun TvCard(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     background: Color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
     else MaterialTheme.colorScheme.surface,
+    focusedOverride: Boolean? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val interactive = onClick != null
@@ -73,13 +79,14 @@ fun TvCard(
     val interaction = remember { MutableInteractionSource() }
     // 无点击行为的容器卡片（如首页大引导卡）不参与焦点高亮，否则内部按钮聚焦时整卡也会亮蓝框
     val colors = MaterialTheme.colorScheme
+    val showFocus = focusedOverride ?: (interactive && focused)
     val borderColor = when {
-        focused -> colors.primary
+        showFocus -> colors.primary
         selected -> colors.primary.copy(alpha = 0.6f)
         else -> colors.outlineVariant
     }
     val borderWidth = when {
-        focused -> 3.dp
+        showFocus -> 3.dp
         selected -> 1.5.dp
         else -> 1.dp
     }
@@ -106,11 +113,13 @@ fun TvPill(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     primary: Boolean = false,
+    focusedOverride: Boolean? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
 ) {
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val colors = MaterialTheme.colorScheme
+    val showFocus = focusedOverride ?: focused
     val bg = when {
         primary -> colors.primary
         selected -> colors.primaryContainer
@@ -123,8 +132,8 @@ fun TvPill(
     }
     val borderColor = when {
         // primary 按钮本身已是主色填充，聚焦用 onSurface 深/浅对比边框，避免 onPrimary 白边在浅色背景上看不见
-        focused && primary -> colors.onSurface
-        focused -> colors.primary
+        showFocus && primary -> colors.onSurface
+        showFocus -> colors.primary
         selected -> colors.primary.copy(alpha = 0.6f)
         else -> colors.outlineVariant
     }
@@ -133,7 +142,7 @@ fun TvPill(
         modifier = modifier
             .clip(shape)
             .background(bg)
-            .border(if (focused) 3.dp else 1.dp, borderColor, shape)
+            .border(if (showFocus) 3.dp else 1.dp, borderColor, shape)
             .onFocusChanged { focused = it.isFocused }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(contentPadding),
@@ -143,7 +152,7 @@ fun TvPill(
             text = text,
             color = fg,
             fontSize = 14.sp,
-            fontWeight = if (focused || primary || selected) FontWeight.Medium else FontWeight.Normal,
+            fontWeight = if (showFocus || primary || selected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -257,12 +266,54 @@ fun ChannelLogo(
 @Composable
 fun SourceSwitcherDialog(vm: AppViewModel, onDismiss: () -> Unit, onManage: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Dialog(onDismissRequest = onDismiss) {
-        val dialogView = LocalView.current
-        // Dialog 是独立窗口/组合，FocusRequester 必须和焦点目标在同一 Dialog 组合内创建才有效
-        val initialFocus = remember { FocusRequester() }
-        LaunchedEffect(Unit) {
-            initialFocus.requestFocusWhenReady(attempts = 30, view = dialogView)
+    // 该电视上独立 Dialog 窗口重组后不重绘、onFocusChanged 不回调，改为页面内遮罩浮层
+    BackHandler(onBack = onDismiss)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99000000)),
+        contentAlignment = Alignment.Center
+    ) {
+        val subs = vm.subscriptions
+        val manageIdx = subs.size
+        val closeIdx = subs.size + 1
+        val total = subs.size + 2
+        // 方向键用 onPreviewKeyEvent 手动 requestFocus，焦点高亮用显式索引 focusedOverride 驱动
+        val allFocus = remember(subs.size) { List(total) { FocusRequester() } }
+        var focusIdx by remember(subs.size) { mutableStateOf(if (subs.isEmpty()) manageIdx else 0) }
+        LaunchedEffect(subs.size) {
+            allFocus.getOrNull(focusIdx.coerceIn(0, total - 1))
+                ?.requestFocusWhenReady(attempts = 30)
+        }
+        fun moveTo(target: Int) {
+            val i = target.coerceIn(0, total - 1)
+            if (i == focusIdx) return
+            focusIdx = i
+            runCatching { allFocus[i].requestFocus() }
+        }
+        // onPreviewKeyEvent 必须挂在焦点节点自身（TvCard/TvPill 的 modifier）上，挂普通父容器收不到按键
+        fun onKey(e: KeyEvent): Boolean {
+            if (e.type != KeyEventType.KeyDown) return false
+            return when (e.key) {
+                Key.DirectionDown -> {
+                    moveTo(focusIdx + 1)
+                    true
+                }
+                Key.DirectionUp -> {
+                    // 底部按钮行按上键回到订阅源列表最后一项（同排左右切换用 LEFT/RIGHT）
+                    if (focusIdx >= manageIdx) moveTo(subs.size - 1) else moveTo(focusIdx - 1)
+                    true
+                }
+                Key.DirectionRight -> {
+                    if (focusIdx == manageIdx) moveTo(closeIdx)
+                    true
+                }
+                Key.DirectionLeft -> {
+                    if (focusIdx == closeIdx) moveTo(manageIdx)
+                    true
+                }
+                else -> false
+            }
         }
         Column(
             modifier = Modifier
@@ -275,17 +326,19 @@ fun SourceSwitcherDialog(vm: AppViewModel, onDismiss: () -> Unit, onManage: () -
             Spacer(Modifier.height(4.dp))
             Text("当前正在使用的直播源", fontSize = 13.sp, color = colors.onSurfaceVariant)
             Spacer(Modifier.height(14.dp))
-            if (vm.subscriptions.isEmpty()) {
+            if (subs.isEmpty()) {
                 Text("还没有订阅源，去设置里添加一个", fontSize = 14.sp, color = colors.onSurfaceVariant)
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    vm.subscriptions.forEachIndexed { index, sub ->
+                    subs.forEachIndexed { index, sub ->
                         val active = sub.id == vm.activeSubId
                         TvCard(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .then(if (index == 0) Modifier.focusRequester(initialFocus) else Modifier),
+                                .focusRequester(allFocus[index])
+                                .onPreviewKeyEvent(::onKey),
                             selected = active,
+                            focusedOverride = focusIdx == index,
                             onClick = {
                                 if (sub.id == vm.activeSubId) {
                                     // 已是当前源也允许点它重试加载（内容未出来时可手动恢复）
@@ -323,8 +376,18 @@ fun SourceSwitcherDialog(vm: AppViewModel, onDismiss: () -> Unit, onManage: () -
             }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TvPill("管理订阅源", onClick = { onDismiss(); onManage() }, modifier = Modifier.weight(1f))
-                TvPill("关闭", onClick = onDismiss, modifier = Modifier.weight(1f))
+                TvPill(
+                    "管理订阅源",
+                    onClick = { onDismiss(); onManage() },
+                    modifier = Modifier.weight(1f).focusRequester(allFocus[manageIdx]).onPreviewKeyEvent(::onKey),
+                    focusedOverride = focusIdx == manageIdx
+                )
+                TvPill(
+                    "关闭",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f).focusRequester(allFocus[closeIdx]).onPreviewKeyEvent(::onKey),
+                    focusedOverride = focusIdx == closeIdx
+                )
             }
         }
     }

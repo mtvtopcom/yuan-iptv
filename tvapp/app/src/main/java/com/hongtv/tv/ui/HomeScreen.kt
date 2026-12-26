@@ -77,6 +77,7 @@ fun HomeScreen(
     onOpenFavorites: () -> Unit,
     onOpenRecentManage: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSourceManager: () -> Unit,
     onOpenEpg: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenPush: () -> Unit,
@@ -130,7 +131,7 @@ fun HomeScreen(
                 TvPill(
                     text = "⇄  ${vm.activeSubscription?.name ?: "未选择订阅源"}",
                     onClick = {
-                        if (vm.settings.showSourceList) showSwitcher = true else onOpenSettings()
+                        if (vm.settings.showSourceList) showSwitcher = true else onOpenSourceManager()
                     }
                 )
                 if (vm.loading) {
@@ -329,7 +330,7 @@ fun HomeScreen(
             SourceSwitcherDialog(
                 vm = vm,
                 onDismiss = { showSwitcher = false },
-                onManage = { showSwitcher = false; onOpenSettings() }
+                onManage = { showSwitcher = false; onOpenSourceManager() }
             )
         }
     }

@@ -195,7 +195,7 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
     }
 
     // 播放中缓冲：弹出播放信息框（线路 / 内核 / 缓冲与速率等），方便排查弱线或线路问题。
-    // 缓冲结束（恢复播放）后保留 1.8 秒再收起；切台 / 出错 / 退到加载中立即收起。
+    // 缓冲结束（恢复播放）后保留 3 秒再收起；切台 / 出错 / 退到加载中立即收起。
     LaunchedEffect(channel?.id, playChannelId, status.ready, status.buffering, status.error) {
         val ch = channel
         val same = ch != null && playChannelId == ch.id && status.error == null
@@ -208,7 +208,7 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
         }
         if (!bufferInfoVisible) return@LaunchedEffect
         if (same && status.ready && !status.buffering) {
-            delay(1800)
+            delay(3000)
             val st = controller.status
             if (!(st.ready && st.buffering && st.error == null)) {
                 bufferInfoVisible = false

@@ -40,6 +40,7 @@ sealed interface AppScreen {
     data object Favorites : AppScreen
     data object Recent : AppScreen
     data object Settings : AppScreen
+    data object SourceManager : AppScreen
     data object Epg : AppScreen
     data object Search : AppScreen
     data object Push : AppScreen
@@ -85,6 +86,7 @@ fun AppRoot(vm: AppViewModel) {
                         onOpenFavorites = { screen = AppScreen.Favorites },
                         onOpenRecentManage = { screen = AppScreen.Recent },
                         onOpenSettings = { screen = AppScreen.Settings },
+                        onOpenSourceManager = { screen = AppScreen.SourceManager },
                         onOpenEpg = { screen = AppScreen.Epg },
                         onOpenSearch = { screen = AppScreen.Search },
                         onOpenPush = { screen = AppScreen.Push },
@@ -124,6 +126,12 @@ fun AppRoot(vm: AppViewModel) {
                     AppScreen.Settings -> SettingsScreen(
                         vm = vm,
                         onBack = { screen = AppScreen.Home }
+                    )
+
+                    AppScreen.SourceManager -> SettingsScreen(
+                        vm = vm,
+                        onBack = { screen = AppScreen.Home },
+                        initialSubPage = "sources"
                     )
 
                     AppScreen.Epg -> PlaceholderScreen(

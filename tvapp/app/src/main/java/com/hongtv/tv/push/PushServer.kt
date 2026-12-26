@@ -472,6 +472,9 @@ footer{text-align:center;color:#9a97ab;font-size:12px;margin-top:16px}
           <button type="button" class="chip" data-v=".txt">.txt</button>
           <button type="button" class="chip" data-v=".m3u">.m3u</button>
           <button type="button" class="chip" data-v=".m3u8">.m3u8</button>
+          <button type="button" class="chip" data-v=".">.</button>
+          <button type="button" class="chip" data-v="/">/</button>
+          <button type="button" class="chip" data-v=":">:</button>
         </div>
         <p class="hint">支持 http:// 或 https:// 开头的订阅地址，.m3u / .m3u8 / .txt / 无后缀均可</p>
       </div>

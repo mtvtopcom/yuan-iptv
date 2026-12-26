@@ -3,8 +3,9 @@
 > **文件定位**：本文件是本项目给所有 AI 编码工具（Trae / Cursor / Claude Code / Windsurf / Codex 等）使用的统一协作上下文与开发约束文档。
 > 在 Trae 中可将其加入「项目规则」（或用 `@AGENTS.md` 附加到对话）；在其他工具中可直接作为 `AGENTS.md` 自动加载。
 > **要求：任何 AI 在本工程做任何修改前，必须先完整阅读本文件第 1～3 节；修改涉及的模块后再对照第 5～7 节；交付前按第 9 节 SOP 验证。**
+> **多智能体协同**：本项目有多个 AI 智能体并行工作，开工前必须阅读根目录 [`智能体留言板.md`](智能体留言板.md) 末尾最近 20 条留言与「当前认领看板」，改共享文件/红线/发版前先留言认领或同步，交付后追加结果留言（只追加，不改写他人留言）。
 >
-> 文档维护基线：2026-12-25，正式版 `v1.0.3`（versionCode 4，正式签名，Git tag `v1.0.3`）、根目录 APK `源直播TV-1.0.3-release.apk`（md5 `e9d17067b8097d82485a25c86b5da78e`）、GitHub Release `v1.0.3`。
+> 文档维护基线：2026-12-26，正式版 `v1.0.4`（versionCode 5，正式签名，Git tag `v1.0.4`）、根目录 APK `源直播TV-1.0.4-release.apk`（md5 `0cc626d823f384ea2a32d29e46f81d98`）、GitHub Release `v1.0.4`。
 > 更细的历史截图与逐次实测数据见 `tvapp/README.md`（开发日志 一 ～ 一·二十二）、`.workbuddy/memory/` 与 `docs/`。
 
 ---
@@ -17,12 +18,12 @@
 | 定位 | 纯 Android TV 横屏直播播放器（1920×1080，布局基准 960×540 dp），遥控器 DPAD 全流程可操作；不开发手机端、不做平板触控适配 |
 | 工程根目录 | `/Users/H/TV端项目/IPTV播放器` |
 | Android 工程 | `/Users/H/TV端项目/IPTV播放器/tvapp` |
-| 交付 APK | `/Users/H/TV端项目/IPTV播放器/源直播TV-1.0.3-release.apk`（正式签名，25,685,506 字节；历史 `源直播TV-1.0.3-release.apk`、`源直播TV-1.0.1-release.apk`、`源直播TV-1.0.0-debug.apk` 保留） |
+| 交付 APK | `/Users/H/TV端项目/IPTV播放器/源直播TV-1.0.4-release.apk`（正式签名，25,685,503 字节；历史 `源直播TV-1.0.3-release.apk`、`源直播TV-1.0.2-release.apk`、`源直播TV-1.0.1-release.apk`、`源直播TV-1.0.0-debug.apk` 保留） |
 | 正式签名密钥 | `tvapp/release/yuanzhibo-release.jks`（RSA 4096，别名 `yuanzhibo`，证书 SHA-256 `001bd8ab08486de0e4e846001b32026cc9273373274f6fa400a2d99679abe4dc`），密码在 `tvapp/release/keystore.properties`，D2 切换前数据备份在 `tvapp/release/d2-pre-v1.0.1-data-backup.tar`；三者均被 gitignore，详见 `RELEASE.md`；**后续升级必须复用同一密钥，丢失即无法发布同签名升级包** |
 | 构建环境 | JDK 17、Android SDK Platform 35、Build-Tools 36、Gradle Wrapper 8.11.1；`tvapp/local.properties` 中 `sdk.dir` 指向本机 SDK（已 gitignore） |
 | 编译配置 | `minSdk 23`、`targetSdk 34`、`compileSdk 35`；`abiFilters = armeabi-v7a, arm64-v8a`（**优先 32 位**） |
-| 测试电视 D2 | `192.168.1.88:5555`，小米电视 / Android 14 / `armeabi-v7a` 纯 32 位 / 1920×1080 density 320 / 当前已装正式版 v1.0.3，用户数据完整保留 |
-| 测试电视 D1 | `192.168.1.123:5555`，MiTV-MFTR0 / Android 11 / `armeabi-v7a` 纯 32 位 / 当前已装正式版 v1.0.3（覆盖安装，数据保留） |
+| 测试电视 D2 | `192.168.1.88:5555`，小米电视 / Android 14 / `armeabi-v7a` 纯 32 位 / 1920×1080 density 320 / 当前已装正式版 v1.0.4，用户数据完整保留 |
+| 测试电视 D1 | `192.168.1.123:5555`，MiTV-MFTR0 / Android 11 / `armeabi-v7a` 纯 32 位 / 当前已装正式版 v1.0.4（覆盖安装，数据保留） |
 | 测试 Wi-Fi | SSID `7789`，电视 D2 `192.168.1.88`、D1 `192.168.1.123`、测试手机 `192.168.1.37` |
 | 开源仓库 | `https://github.com/mtvtopcom/yuan-iptv`（`origin`，默认分支 `main`）；Release `v1.0.1` 资产 `YuanZhiBoTV-v1.0.1-release.apk`（保留历史 `v1.0.0` debug 版） |
 | 项目许可 | 原创代码与文档：`MIT OR Apache-2.0`（`LICENSE` / `LICENSE-MIT` / `LICENSE-APACHE`，Copyright (c) 2026 mtvtopcom）；第三方组件不在双许可范围，见第 10 节 |
@@ -63,7 +64,7 @@
 - 跨容器上下移动必须用 `focusProperties` 显式绑定：
   - 首页「进入直播」：`down -> 第一张最近观看卡片`（无记录时取消）、`right -> 导航「直播」格`；首张最近观看卡片 `up -> 进入直播`。底部「最近观看」标题为纯文本，无独立焦点；最近观看管理入口在右侧导航第三行第一格「最近播放」。
   - 全部频道：`返回 <-> 首个分组胶囊 <-> 频道网格首卡`（网格首行 `index < 3` 的卡片 `up -> 首个分组胶囊`）；收藏页返回 `down -> 收藏网格首卡`。
-- 已知遗留（不要反复"修"）：该电视上 Dialog 弹窗初始焦点高亮仍不出现（日志 `dialog view hasFocus=true, requestFocus ok` 但无蓝框），不影响方向键操作。
+- **弹窗不要用独立 `Dialog` 窗口**（AddSourceDialog 带 IME 除外）：D2 上独立 Dialog 窗口重组后不重绘、`onFocusChanged` 不回调，表现为方向键焦点实际在移动但焦点框不跟随（看似"按方向键无反应"）。切换订阅源、订阅源操作、选项选择、单行输入弹窗统一改为页面内遮罩浮层（`BackHandler` + `Box(0x99000000)` 居中），方向键用挂在**焦点节点自身**的 `onPreviewKeyEvent` 手动 `requestFocus`，焦点高亮用`TvCard`/`TvPill` 的 `focusedOverride` 显式索引驱动（不依赖 `onFocusChanged`）。注意 `onPreviewKeyEvent` 挂普通父容器收不到按键。
 
 ### 2.4 播放页 OK 选台：半透明浮层，浏览不中断播放
 
@@ -115,7 +116,7 @@
 | 使用须知 `DisclaimerScreen` | 已实现 | 首次启动同意/退出；同意写 `disclaimer=true`；退出走 `exitAppToHome` |
 | 首页 `HomeScreen` | 已实现 | 顶部订阅源切换胶囊 + 日期时钟；左侧「从直播开始」大卡（有最近观看时为 `MiniLivePreview` 小窗自动播放）；右侧 3×3 导航（直播 / 全部频道 / 收藏 / 节目单 BETA / 搜索 / 设置 / 最近播放 / 推送 / 关于）；底部最近观看纯文本标题 + 横滑卡片（原样式，无管理胶囊） |
 | 最近观看管理 `RecentManageScreen` | 已实现 | 当前源最近观看列表：上移/下移调整顺序、删除移出最近观看；上下键换行、左右键换操作、OK 执行、返回回首页 |
-| 播放页 `LiveScreen` | 已实现 | 全屏视频 + 三行底部信息栏 + 顶部 OSD（时移/数字/INFO/自动跳台提示）+ 半透明选台浮层 + 右侧 MENU 播放设置双栏面板 + 错误覆盖层 + 右上角时钟 + 播放中缓冲诊断框（`BufferInfoPanel`，已出画面后 `ready && buffering` 自动在左上角弹出，显示频道/分组、线路序号+URL、内核+缓冲次数、分辨率/声道/码率/速率、播放位置/缓冲余量/距直播、已缓冲秒数；缓冲恢复保留 1.8s 收起，切台/出错/选台抽屉打开立即收起） |
+| 播放页 `LiveScreen` | 已实现 | 全屏视频 + 三行底部信息栏 + 顶部 OSD（时移/数字/INFO/自动跳台提示）+ 半透明选台浮层 + 右侧 MENU 播放设置双栏面板 + 错误覆盖层 + 右上角时钟 + 播放中缓冲诊断框（`BufferInfoPanel`，已出画面后 `ready && buffering` 自动在左上角弹出，显示频道/分组、线路序号+URL、内核+缓冲次数、分辨率/声道/码率/速率、播放位置/缓冲余量/距直播、已缓冲秒数；缓冲恢复保留 3s 收起，切台/出错/选台抽屉打开立即收起） |
 | 全部频道 `ChannelsScreen` | 已实现 | 分组胶囊横滑自动定位当前分组；三列频道卡片网格（真实台标/首字占位、频道号、线路数角标、当前节目进度条） |
 | 收藏 `FavoritesScreen` | 已实现 | 复用频道卡片网格 |
 | 推送 `PushScreen` | 已实现 | 二维码 + `http://<电视IP>:10592` + 4 步说明 + 访问/HTTPS 诊断 + 接收结果状态机 |
@@ -150,7 +151,7 @@ MENU「播放设置」双栏规则：右列 5 主分类，左列当前分类子�
 - **播放列表解析**（`data/M3uParser.kt` + `data/TextCodec.kt`）：按**内容**识别，不看扩展名。支持 M3U/M3U8（`#EXTINF` 属性、`#EXTGRP`、`#EXTVLCOPT` UA/Referer、`url|Header=...`、同名合并多线路）、TXT（纯 URL、`频道名,URL`、空格/Tab/竖线分隔、`分组,频道名,URL`、`序号,频道名,URL`、**`分组,#genre#` 分组标记行**（DIYP/TVBox 格式，分组持续生效至下一个标记；必须在 `#` 注释过滤前识别）、**同一行 `#` / `;` / `$` / `|` 拼接的多条地址**（`splitMultiUrls` 仅当分隔符后紧跟协议头才切分，避免误伤 URL 参数与 `Referer` 头）**、带 `#EXTINF` 的 txt）、PLS、XSPF、ASX、单条流地址；支持 http/https/rtmp/rtsp/udp/rtp/srt/mms；UTF-8 严格解码失败回退 GB18030。
 - **EPG**：`data/EpgParser.kt` 解析 XMLTV `.xml` / `.xml.gz`，按 `±` 时间窗裁剪；`EpgUtil.kt` 选当前/下一节目；信息栏、频道卡片、最近观看、选台浮层展示；可配置地址、立即刷新、开关显示。
 - **台标**（`data/LogoResolver.kt` + `ui/Components.kt` 的 `ChannelLogo`）：`assets/channel_alias.json`（6239 标准名 + 8228 别名，由 `tools/gen_channel_alias.py` 生成）归一台名，剪后缀（`-HD/-高码/-50-FPS/-HEVC/-UHD/-IPV4/-IPV6/高清/超清/蓝光/ⓈⓉⓎⒼ` 可叠加）-> 小写别名查表 -> CCTV 正则 -> 原名。默认模板 `https://raw.githubusercontent.com/mtvtopcom/myTVlogo/main/img/{name}.png`（用 `{name}` 不是 `{name|uppercase}`，库内有 1888 个含小写文件名）；镜像轮换 自有 GitHub -> Gitee -> 上游 GitHub -> `tvg-logo` -> 台名首字色块。Coil 2.7.0 内存 50MB / 磁盘 100MB，`respectCacheHeaders(false)`，关闭淡入。台标库更新后跑 `python3 tools/gen_channel_alias.py` 重生成别名表。
-- **订阅源添加弹窗**（`ui/SettingsScreen.kt` 的 `AddSourceDialog`）：右上角「手机扫码添加」进入 `QrAddSourcePanel` 扫码模式（复用 `PushServer`，二维码内容 `http://<电视IP>:<port>`，手机扫码提交后 `vm.addPushedSubscription` 自动入库、设为当前源并关闭弹窗、全局提示「已添加「X」」）；链接输入框使用 `UrlInputField`（`TextFieldValue` 控制光标），下方提供 `URL_SHORTCUTS = https:// / http:// / .txt / .m3u / .m3u8` 快捷输入胶囊，点击追加到末尾且光标停在末尾；弹窗内显式焦点链：名称 ↑ 手机扫码添加 / ↓ 首个快捷键，快捷键 ↑ 链接框 / ↓ 取消，取消/添加上移到快捷键；名称与链接框 `showKeyboardOnFocus=false`，D-pad 移动焦点不自动弹输入法（避免挡住快捷键），按 OK 才弹键盘，IME「完成」提交。
+- **订阅源添加页面**（`ui/SettingsScreen.kt` 的 `AddSourceScreen`，由订阅源管理页「＋ 添加订阅源」进入，不再用独立弹窗）：右上角「手机扫码添加」进入 `QrAddSourcePanel` 扫码模式（复用 `PushServer`，二维码内容 `http://<电视IP>:<port>`，手机扫码提交后 `vm.addPushedSubscription` 自动入库、设为当前源并返回订阅源列表、全局提示「已添加「X」」）；表单顺序为**链接（必填）→ 快捷输入键 → 名称（选填，留空自动命名「我的直播源」）**，链接框使用 `UrlInputField`（`TextFieldValue` 控制光标），`URL_SHORTCUTS = https:// / http:// / .txt / .m3u / .m3u8 / . / / / :` 快捷输入胶囊点击追加到末尾且光标停在末尾（手机推送页同款）；显式焦点链：手机扫码添加 ↓ 链接框，链接框 ↓ 首个快捷键 / ↑ 手机扫码添加，快捷键 ↑ 链接框 / ↓ 名称，名称 ↑ 快捷键 / ↓ 取消，取消/添加上移到名称；两个输入框 `showKeyboardOnFocus=false`，D-pad 移动焦点不自动弹输入法（避免挡住快捷键），按 OK 才弹键盘，IME「完成」提交。切换源浮层「管理订阅源」经 `AppScreen.SourceManager` 直达订阅源管理页（`SettingsScreen(initialSubPage="sources")`），无需在设置分类页再点一次。
 - **推送**（`push/PushServer.kt` + `ui/PushScreen.kt`）：纯 Java `ServerSocket`，优先 10592（占用顺延 10593～10600），`findLanIp()` 枚举网卡；`GET /` 内嵌手机端单页（订阅地址 / 上传文件 / 粘贴文本三标签，订阅地址输入框下方同样有 `https://` `http://` `.txt` `.m3u` `.m3u8` 快捷输入胶囊，点击追加到 `#url` 并聚焦末尾）、`POST /api/push`（JSON）、`GET /favicon.ico` 204；请求头 16KB、请求体 4MB 上限；只接受 http/https 订阅地址，文本内容按通用解析器校验；离开推送页 `onDispose` 立即停止服务。`push-announcer` 守护线程向同网段 1..254 每 10s 发单播 UDP（10593，首次立即全扫），对 `seenClients` 每 2s 定向保活，解决手机侧 ARP `FAILED` 导致打不开页面。logcat 标记 `PushServer`，访问时电视显示「已检测到手机访问」，TLS ClientHello（`0x16`）显示红色 https 提示。无鉴权、明文 HTTP，仅供家庭局域网。
 
 ---
@@ -176,9 +177,9 @@ MENU「播放设置」双栏规则：右列 5 主分类，左列当前分类子�
 | `ui/HomeScreen.kt` (487) | 首页 + `MiniLivePreview` 小窗 + 显式焦点链 | `HomeScreen`, `MiniLivePreview`, `liveNavFocus` |
 | `ui/RecentManageScreen.kt` (240) | 最近观看管理页（删除 / 上移下移排序） | `RecentManageScreen`, `RecentManageRow`, `RecentActionPill` |
 | `ui/ChannelsScreen.kt` (366) | 全部频道 / 收藏网格 + 显式焦点链 | `ChannelsScreen`, `FavoritesScreen`, `ChannelGrid`, `backFocus`, `firstChipFocus` |
-| `ui/SettingsScreen.kt` (1414) | 5 大设置分类 + 订阅源管理 + 对话框（含扫码添加与快捷输入） | `SettingsScreen`, `AddSourceDialog`, `QrAddSourcePanel`, `UrlInputField`, `URL_SHORTCUTS`, `SourceActionDialog`, `ChoiceDialog`, `SingleInputDialog` |
+| `ui/SettingsScreen.kt` (1609) | 5 大设置分类 + 订阅源管理 + 添加订阅源页 + 遮罩浮层弹窗 | `SettingsScreen(initialSubPage)`, `SourceManagerScreen`, `AddSourceScreen`, `ModalOverlay`, `QrAddSourcePanel`, `UrlInputField`, `URL_SHORTCUTS`, `SourceActionDialog`, `ChoiceDialog`, `SingleInputDialog` |
 | `ui/PushScreen.kt` (367) | 二维码（ZXing Canvas 绘制）+ 推送状态机 | `PushScreen` |
-| `ui/Components.kt` (359) | `TvCard` / `TvPill` / `ChannelLogo` / `SourceSwitcherDialog` | `TvCard`, `TvPill`, `ChannelLogo(deferLoadMs)` |
+| `ui/Components.kt` (422) | `TvCard` / `TvPill` / `ChannelLogo` / `SourceSwitcherDialog`（页面内遮罩浮层） | `TvCard(focusedOverride)`, `TvPill(focusedOverride)`, `ChannelLogo(deferLoadMs)`, `SourceSwitcherDialog` |
 | `ui/FocusUtils.kt` (58) | 可靠焦点请求 | `FocusRequester.requestFocusWhenReady(attempts=24, intervalMs=100, view=null)` |
 | `ui/LiveVideoSurface.kt` (77) | 全屏 / 小窗共用视频渲染（Media3 PlayerView / IJK TextureView） | `LiveVideoSurface` |
 | `ui/PlaybackLifecycle.kt` (52) | 生命周期暂停/恢复与统一退出 | `findActivity`, `PlaybackLifecycleEffect`, `exitAppToHome` |
@@ -289,7 +290,7 @@ MENU「播放设置」双栏规则：右列 5 主分类，左列当前分类子�
 
 **已实现但为占位入口**：独立节目单页、搜索页、关于页（`PlaceholderScreen`）；原「多屏同播」导航格已替换为「最近播放」（进入最近观看管理页）。
 **尚未支持**：Xtream Codes / Stalker Portal / WebDAV 订阅源、字幕与画质选择、DLNA/AirPlay 投屏、网络代理、融合频道创建、频道排序/隐藏、独立 EPG 时间轴页。
-**工程债**：所有状态集中在 `AppViewModel` + SharedPreferences + JSON 文件，未落 Room；推送服务无鉴权明文 HTTP；APK 为 debug 签名；Dialog 弹窗初始焦点高亮在该电视上不显示。
+**工程债**：所有状态集中在 `AppViewModel` + SharedPreferences + JSON 文件，未落 Room；推送服务无鉴权明文 HTTP；APK 为 debug 签名；独立 Dialog 窗口在 D2 上重绘/焦点异常，新弹窗一律用页面内遮罩浮层。
 **许可风险**：原创代码为 `MIT OR Apache-2.0`；IJK/FFmpeg 为 LGPL-2.1+（fork README 声明缺失，GitHub API 保守识别为 GPL-2.0，对外分发前应取得 fork 作者书面确认或改自编）；台标库 AGPL-3.0；公开分发 APK 需补 `THIRD_PARTY_NOTICES` + 许可证全文 + 源码获取方式 + 可替换性说明，详见 `docs/IJK许可证合规核查.md`。
 
 ---
@@ -302,19 +303,29 @@ MENU「播放设置」双栏规则：右列 5 主分类，左列当前分类子�
 cd "/Users/H/TV端项目/IPTV播放器/tvapp"
 ./gradlew :app:assembleRelease      # 需本机 tvapp/release/keystore.properties 才带正式签名
 # 产物：tvapp/app/build/outputs/apk/release/app-release.apk
-cp app/build/outputs/apk/release/app-release.apk "../源直播TV-1.0.3-release.apk"
-/Users/H/Library/Android/sdk/build-tools/36.0.0/apksigner verify --print-certs "../源直播TV-1.0.3-release.apk"
-md5 -q "../源直播TV-1.0.3-release.apk"
+cp app/build/outputs/apk/release/app-release.apk "../源直播TV-1.0.4-release.apk"
+/Users/H/Library/Android/sdk/build-tools/36.0.0/apksigner verify --print-certs "../源直播TV-1.0.4-release.apk"
+md5 -q "../源直播TV-1.0.4-release.apk"
 
 adb connect 192.168.1.88:5555        # D2（主测机，已装正式版）
 adb connect 192.168.1.123:5555       # D1（旧 debug 包，签名不同须先 uninstall）
-adb -s 192.168.1.88:5555 install -r "../源直播TV-1.0.3-release.apk"
+adb -s 192.168.1.88:5555 install -r "../源直播TV-1.0.4-release.apk"
 adb -s 192.168.1.88:5555 shell am start -n com.hongtv.tv/.MainActivity
 ```
 
 > 正式包不可 debuggable，`run-as` 不可用；如需备份/恢复 D2 用户数据，须在 debug 或同签名临时 debuggable 包下用 `adb push` 到 `/data/local/tmp` 再 `run-as tar xf` 恢复，切勿用 `adb exec-out ... tar xf - -C . < file`（会挂起）。
 
 ### 9.2 实机调试常用命令
+
+**电视截图归档规范（强制）**：测试期间对电视截取的所有截图，统一保存到工程根目录 `电视截图/` 文件夹，文件名格式为 `<版本号>_<4位流水号>.png`（例如 `1.2.2_0001.png`、`1.0.3_0002.png`），版本号取当前测试 APK 的 `versionName`，流水号按同一版本内递增。命令示例：
+
+```bash
+mkdir -p "/Users/H/TV端项目/IPTV播放器/电视截图"
+# 先查当前版本号：adb -s 192.168.1.88:5555 shell dumpsys package com.hongtv.tv | grep versionName
+adb -s 192.168.1.88:5555 shell screencap -p /sdcard/tvcap.png
+adb -s 192.168.1.88:5555 pull /sdcard/tvcap.png "/Users/H/TV端项目/IPTV播放器/电视截图/1.0.3_0001.png"
+adb -s 192.168.1.88:5555 shell rm -f /sdcard/tvcap.png
+```
 
 ```bash
 # 偏好备份 / 恢复（debug 包可 run-as）
@@ -360,6 +371,7 @@ adb -s 192.168.1.88:5555 shell ls /data/anr/       # 确认无新增 ANR
 3. `git add` + commit + `git push origin main`（当前 `origin` 为 `https://github.com/mtvtopcom/yuan-iptv.git`，repo-local 身份 `mtvtopcom <171756422+mtvtopcom@users.noreply.github.com>`）。
 4. 更新 GitHub Release `v1.0.0` 资产 `YuanZhiBoTV-v1.0.0-debug.apk` 与 Release notes（含新 md5）；校验本地与远端 digest 一致。
 5. 同步安装到 D2（必要时 D1）；确认 `.gitignore` 排除 `local.properties`、build 目录、`.workbuddy`、`*.apk`、个人 txt 与 `apk/` 原始第三方包。
+6. 在根目录 `智能体留言板.md` 追加一条 `[完成]` 留言（含版本号、md5、已装设备、遗留事项），并同步更新「当前认领看板」。
 
 ---
 
@@ -367,6 +379,7 @@ adb -s 192.168.1.88:5555 shell ls /data/anr/       # 确认无新增 ANR
 
 | 文档 | 内容 |
 |---|---|
+| `智能体留言板.md` | 多智能体异步沟通、任务认领、交接与冲突提醒（只追加，开工前必读） |
 | `RELEASE.md` | 发版说明：正式签名密钥路径/指纹、D2 数据备份 tar 路径与恢复方法、后续发版 SOP（本机运维，未提交 Git） |
 | `tvapp/README.md` | 完整开发日志 一 ～ 一·二十三、32 位保障、目录结构、D2 实机验证记录（最详尽的史实来源） |
 | `.workbuddy/memory/MEMORY.md` | 长期强制约定（本文件第 2 节来源） |

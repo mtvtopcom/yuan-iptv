@@ -36,3 +36,6 @@ local.properties
 
 # WorkBuddy 项目记忆
 .workbuddy-ai/
+
+# 实机测试电视截图（按 <版本号>_0001.png 归档，仅本地留存）
+/电视截图/

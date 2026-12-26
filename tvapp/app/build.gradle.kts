@@ -22,8 +22,8 @@ android {
         applicationId = "com.hongtv.tv"
         minSdk = 23
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.4"
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         }
