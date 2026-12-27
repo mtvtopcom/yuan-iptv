@@ -286,6 +286,12 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
         if (controller.status.error == null) return@LaunchedEffect
         // 只有从未出现过真实直播画面的频道才记为死台：出过画面后的网络/卡顿中断不记；仅播放片头/宣传片后“播放结束”的也不算可用直播源
         if (!controller.everLiveSource) vm.markChannelDead(ch)
+        // 用户手动锁定了某条线路：失败后停留当前频道，避免自动换台造成“乱切换源”。
+        if (controller.isManualLineLocked) {
+            autoGaveUp = true
+            autoHint = "已锁定当前线路，停止自动换台"
+            return@LaunchedEffect
+        }
         // 当前频道已出过画面且仅因卡顿重连失败：停留本台，避免自动跳到下一频道造成误切。
         if (controller.everLiveSource && controller.status.error == "播放卡顿，自动重连") {
             autoGaveUp = true
@@ -840,61 +846,75 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
                     .background(Color(0xF016161E))
                     .padding(10.dp)
             ) {
-                Column(
-                    modifier = Modifier.weight(1f).fillMaxHeight().padding(end = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (menuCategory == 0) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                channel?.name ?: "",
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                if (currentFavorite) "★ 已收藏" else "未收藏",
-                                color = if (currentFavorite) Color(0xFFFFD54F) else Color.White.copy(alpha = 0.7f),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                if (currentFavorite) "再按 OK 取消收藏" else "按 OK 加入收藏",
-                                color = Color.White.copy(alpha = 0.6f),
-                                fontSize = 12.sp
-                            )
+                run {
+                    val menuListState = rememberLazyListState()
+                    // 焦点项变化时自动滚动到可见区域
+                    LaunchedEffect(menuOption, menuFocusOptions, menuCategory) {
+                        if (menuFocusOptions && menuEntries.isNotEmpty()) {
+                            menuListState.animateScrollToItem(menuOption.coerceIn(0, menuEntries.lastIndex))
                         }
-                    } else if (menuEntries.isEmpty()) {
-                        Text(
-                            "该频道暂无可用线路",
-                            color = Color.White.copy(alpha = 0.6f),
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(12.dp)
-                        )
                     }
-                    menuEntries.forEachIndexed { idx, entry ->
-                        val focused = menuFocusOptions && menuOption == idx
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (focused) Color(0xFF2B62D9) else Color.Transparent)
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            Text(
-                                (if (entry.checked) "● " else "") + entry.label,
-                                color = if (focused) Color.White else if (entry.checked) Color(0xFFFFD54F) else Color.White.copy(alpha = 0.86f),
-                                fontSize = 14.sp,
-                                fontWeight = if (focused || entry.checked) FontWeight.Medium else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                    LazyColumn(
+                        state = menuListState,
+                        modifier = Modifier.weight(1f).fillMaxHeight().padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (menuCategory == 0) {
+                            item {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        channel?.name ?: "",
+                                        color = Color.White,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        if (currentFavorite) "★ 已收藏" else "未收藏",
+                                        color = if (currentFavorite) Color(0xFFFFD54F) else Color.White.copy(alpha = 0.7f),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        if (currentFavorite) "再按 OK 取消收藏" else "按 OK 加入收藏",
+                                        color = Color.White.copy(alpha = 0.6f),
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        } else if (menuEntries.isEmpty()) {
+                            item {
+                                Text(
+                                    "该频道暂无可用线路",
+                                    color = Color.White.copy(alpha = 0.6f),
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
+                        itemsIndexed(menuEntries) { idx, entry ->
+                            val focused = menuFocusOptions && menuOption == idx
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (focused) Color(0xFF2B62D9) else Color.Transparent)
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Text(
+                                    (if (entry.checked) "● " else "") + entry.label,
+                                    color = if (focused) Color.White else if (entry.checked) Color(0xFFFFD54F) else Color.White.copy(alpha = 0.86f),
+                                    fontSize = 14.sp,
+                                    fontWeight = if (focused || entry.checked) FontWeight.Medium else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

@@ -345,7 +345,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 播放设置「清空缓存」：删除频道列表缓存与图片缓存，不动订阅源/收藏/历史/线路记录 */
+    /** 播放设置「清空缓存」：删除频道列表缓存与图片缓存，不动订阅源/收藏/历史/线路记录，然后强制重新加载当前源 */
     fun clearCaches() {
         try {
             val app = getApplication<Application>()
@@ -355,6 +355,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             app.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
         } catch (_: Exception) {
         }
+        val id = activeSubId ?: return
+        loadChannels(id, force = true)
     }
 
     // ---------------- 收藏 / 历史 ----------------

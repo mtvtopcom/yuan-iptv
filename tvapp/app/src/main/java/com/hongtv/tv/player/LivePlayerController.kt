@@ -15,6 +15,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.hongtv.tv.data.AppSettings
@@ -113,6 +114,11 @@ class LivePlayerController(private val context: Context) {
     private var stallReconnectCount = 0
     /** 手动切线后锁定当前线路：失败停在本线错误层，不自动跳到其他线路。 */
     private var manualLineLocked = false
+    /** 当前是否处于“手动锁线”状态（供上层决定是否禁止自动换台）。 */
+    val isManualLineLocked: Boolean
+        get() = manualLineLocked
+    /** 最近一次检测到有效下载速率（>0KB/s）的时间戳，用于区分“断流”与“慢流”。 */
+    private var lastDataFlowAtMs = 0L
     private var behindLiveRetries = 0
     // 时移快进/回看状态：连按合并目标、seek 后期宽限与回直播恢复
     private var lastSeekTargetMs = -1L
@@ -413,6 +419,7 @@ class LivePlayerController(private val context: Context) {
         bufferingCount = 0
         stallReconnectCount = 0
         behindLiveRetries = 0
+        lastDataFlowAtMs = 0L
         ijkUseIpRoute = false
         ijkForceSoftDecode = false
         lastSeekTargetMs = -1L
@@ -446,6 +453,17 @@ class LivePlayerController(private val context: Context) {
                 factory.setDefaultRequestProperties(line.headers)
             }
             val p = ExoPlayer.Builder(context)
+                .setLoadControl(
+                    DefaultLoadControl.Builder()
+                        // 直播弱网场景下适当加大缓存窗口，降低“秒播后很快卡住”的概率。
+                        .setBufferDurationsMs(
+                            MEDIA3_MIN_BUFFER_MS,
+                            MEDIA3_MAX_BUFFER_MS,
+                            MEDIA3_BUFFER_FOR_PLAYBACK_MS,
+                            MEDIA3_BUFFER_FOR_REBUFFER_MS
+                        )
+                        .build()
+                )
                 .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
                 .build()
             p.volume = if (settings.muted) 0f else settings.playerVolume.coerceIn(0f, 1f)
@@ -576,6 +594,15 @@ class LivePlayerController(private val context: Context) {
             releaseIjk()
             val p = IjkMediaPlayer()
             p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", 1L)
+            // 弱网直播源：优先攒更稳的缓存，减少“起播快但几秒后频繁卡顿”的重连抖动。
+            p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", 1L)
+            p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "infbuf", 1L)
+            p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max-buffer-size", IJK_MAX_BUFFER_BYTES)
+            p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max_cached_duration", IJK_MAX_CACHED_DURATION_MS)
+            p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "min-frames", IJK_MIN_FRAMES)
+            // 弱网下尽量自动续连，降低源端短断流导致的整体重建开销。
+            p.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "reconnect", 1L)
+            p.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "reconnect_streamed", 1L)
             val useSoftDecode = settings.ijkSoftDecode || ijkForceSoftDecode
             if (useSoftDecode) {
                 // 播放设置-IJK软解：关闭 MediaCodec 硬解，走 FFmpeg 软解
@@ -648,6 +675,16 @@ class LivePlayerController(private val context: Context) {
                     if (ijkUseIpRoute) "IPV4(${ijkIpIndex + 1}/${ijkIps.size.coerceAtLeast(1)})" else "DOMAIN"
             )
             headers.putAll(line.headers)
+            // 部分 CDN 对默认播放器 UA 会限速/拒绝续传，统一补齐常见请求头以减少“秒开后降速卡顿”。
+            if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                headers["User-Agent"] = UA
+            }
+            if (headers.keys.none { it.equals("Accept", ignoreCase = true) }) {
+                headers["Accept"] = "*/*"
+            }
+            if (headers.keys.none { it.equals("Connection", ignoreCase = true) }) {
+                headers["Connection"] = "keep-alive"
+            }
             if (headers.isEmpty()) {
                 p.setDataSource(url)
             } else {
@@ -761,6 +798,7 @@ class LivePlayerController(private val context: Context) {
                     speedKbps = (delta / dt).toInt()
                     if (buffered < lastBuffered) speedKbps = 0
                 }
+                if (speedKbps > 0) lastDataFlowAtMs = now
                 lastBuffered = buffered
                 lastTick = now
                 val pos = runCatching { p.currentPosition }.getOrDefault(0L).coerceAtLeast(0L)
@@ -792,6 +830,8 @@ class LivePlayerController(private val context: Context) {
                 try {
                     val speed = (p.tcpSpeed / 1024L).coerceAtLeast(0L).toInt()
                     val bitrate = p.bitRate.coerceAtLeast(0L) / 1000.0
+                    val now = System.currentTimeMillis()
+                    if (speed > 0) lastDataFlowAtMs = now
                     val res = if (p.videoWidth > 0 && p.videoHeight > 0) {
                         resolutionLabel(p.videoWidth, p.videoHeight)
                     } else status.resolution
@@ -893,8 +933,18 @@ class LivePlayerController(private val context: Context) {
             }
             return
         }
-        if (now - stallSince >= STALL_TIMEOUT_MS) {
-            Log.w(TAG, "buffering stalled core=${status.core} pos=$pos line=${lineIndex + 1}/${lines.size} count=${bufferingCount}")
+        val hasRecentDataFlow = lastDataFlowAtMs > 0L && (now - lastDataFlowAtMs) <= STALL_DATA_FLOW_WINDOW_MS
+        val stallTimeout = when {
+            manualLineLocked && hasRecentDataFlow -> STALL_TIMEOUT_LOCKED_LINE_WITH_DATA_MS
+            hasRecentDataFlow -> STALL_TIMEOUT_WITH_DATA_MS
+            else -> STALL_TIMEOUT_MS
+        }
+        if (now - stallSince >= stallTimeout) {
+            Log.w(
+                TAG,
+                "buffering stalled core=${status.core} pos=$pos line=${lineIndex + 1}/${lines.size} count=${bufferingCount} " +
+                    "speed=${status.speedKBps}KB/s recentData=$hasRecentDataFlow locked=$manualLineLocked timeoutMs=$stallTimeout"
+            )
             onCoreFailure(generation, status.core, "播放卡顿，自动重连")
         }
     }
@@ -982,8 +1032,18 @@ class LivePlayerController(private val context: Context) {
         private const val TAG = "LivePlayer"
         private const val STARTUP_TIMEOUT_MS = 12_000L
         private const val STALL_TIMEOUT_MS = 12_000L
+        private const val STALL_TIMEOUT_WITH_DATA_MS = 22_000L
+        private const val STALL_TIMEOUT_LOCKED_LINE_WITH_DATA_MS = 45_000L
+        private const val STALL_DATA_FLOW_WINDOW_MS = 8_000L
         // 弱线容忍：同一条线路允许多次“卡顿后原线重连”，避免轻度抖动就立刻切下一条源。
         private const val MAX_STALL_RECONNECT_SAME_LINE = 2
+        private const val MEDIA3_MIN_BUFFER_MS = 30_000
+        private const val MEDIA3_MAX_BUFFER_MS = 60_000
+        private const val MEDIA3_BUFFER_FOR_PLAYBACK_MS = 2_500
+        private const val MEDIA3_BUFFER_FOR_REBUFFER_MS = 6_000
+        private const val IJK_MAX_BUFFER_BYTES = 8L * 1024L * 1024L
+        private const val IJK_MAX_CACHED_DURATION_MS = 30_000L
+        private const val IJK_MIN_FRAMES = 100L
         private const val SEEK_GRACE_MS = 8_000L
         private const val SEEK_RECOVER_MS = 4_500L
         private const val SEEK_MERGE_MS = 700L

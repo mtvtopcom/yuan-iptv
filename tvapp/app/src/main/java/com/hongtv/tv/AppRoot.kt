@@ -92,6 +92,7 @@ fun AppRoot(vm: AppViewModel) {
                         onOpenPush = { screen = AppScreen.Push },
                         onOpenPlaceholder = { title -> screen = AppScreen.Placeholder(title) },
                         onPlayChannel = { channel ->
+                            vm.clearChannelDead(channel)
                             vm.markWatched(channel)
                             screen = AppScreen.Live
                         },

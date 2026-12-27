@@ -64,16 +64,39 @@ object M3uParser {
             )
         }
 
-        fun build(): List<Channel> = merged.values.map { mc ->
-            Channel(
-                id = mc.id,
-                group = mc.group,
-                name = mc.name,
-                epgKey = mc.epgKey,
-                logoUrl = mc.logoUrl,
-                number = mc.number,
-                lines = mc.lines
-            )
+        fun build(): List<Channel> {
+            val channels = merged.values.map { mc ->
+                Channel(
+                    id = mc.id,
+                    group = mc.group,
+                    name = mc.name,
+                    epgKey = mc.epgKey,
+                    logoUrl = mc.logoUrl,
+                    number = mc.number,
+                    lines = mc.lines
+                )
+            }
+            // 按分组权重稳定排序：央视→卫视→地方→港澳台→国际→其余，同分组内保持原文件顺序
+            val groupOrder = LinkedHashMap<String, Int>()
+            channels.forEach { ch ->
+                groupOrder.putIfAbsent(ch.group, groupOrder.size)
+            }
+            val sortedGroups = groupOrder.keys.sortedWith(compareBy { groupSortWeight(it) })
+            val groupRank = sortedGroups.withIndex().associate { (i, g) -> g to i }
+            return channels.sortedWith(compareBy { groupRank[it.group] ?: Int.MAX_VALUE })
+        }
+
+        /** 分组排序权重：央视 0、卫视 1、地方 2、港澳台 3、国际 4、其余 5 */
+        private fun groupSortWeight(group: String): Int {
+            val g = group.lowercase()
+            return when {
+                g.contains("央视") || g.contains("cctv") || g.contains("中央") -> 0
+                g.contains("卫视") || g.contains("satellite") -> 1
+                g.contains("频道") && !g.contains("超清") && !g.contains("儿童") && !g.contains("卡通") -> 2
+                g.contains("港") || g.contains("澳") || g.contains("台湾") || g.contains("taiwan") -> 3
+                g.contains("国际") || g.contains("japan") || g.contains("korea") || g.contains("usa") || g.contains("uk") -> 4
+                else -> 5
+            }
         }
     }
 

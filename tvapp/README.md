@@ -584,3 +584,44 @@ tvapp/
 - 修改文件：
   - `tvapp/app/src/main/java/com/hongtv/tv/player/LivePlayerController.kt`
   - `tvapp/README.md`
+
+## 十、会话增量记录（2026-12-27 17:11）
+
+- 会话主要目的：针对 `凤凰中文` 第 5 线路（`http://43.152.224.209/qctv.fengshows.cn/live/0701pcc72.flv`）开展专项实测，定位“秒播后几秒卡顿”的根因，并优化流畅性与稳定性。
+- 完成的主要任务：
+  - D2 实测对照：同一线路分别在 EXO / IJK 下连续压测，确认两种内核都出现“首开快、随后周期性卡顿”。
+  - 关键诊断结论：卡顿发生前后并非固定解码崩溃，IJK 常见 `speed=6~11KB/s` 的低速持续流入，EXO 常见 `speed=0KB/s` 且无近期数据流；说明该线路在电视侧是“突发+长尾低吞吐”特征，秒播不代表后续稳态带宽充足。
+  - 播放器侧优化：
+    - Media3 增大缓存窗口（`min/max/playback/rebuffer`）以减少弱网抖动；
+    - IJK 增加缓冲参数（`packet-buffering/infbuf/max-buffer-size/max_cached_duration/min-frames`）并启用 `reconnect`；
+    - IJK 请求补齐通用请求头（`User-Agent/Accept/Connection`），降低被源端默认策略限速概率；
+    - 卡顿判定改为“有数据流入时放宽超时”（22s），手动锁线且有数据流入时进一步放宽到 45s。
+  - 乱切换治理补强：
+    - 新增 `isManualLineLocked` 暴露给上层；
+    - `LiveScreen` 在手动锁线失败时禁止自动换台，停留当前频道；
+    - D2 日志确认：出现 `line locked by user, stop auto line switching ...`，并保持在 `5/23`。
+- 修改文件：
+  - `tvapp/app/src/main/java/com/hongtv/tv/player/LivePlayerController.kt`
+  - `tvapp/app/src/main/java/com/hongtv/tv/ui/LiveScreen.kt`
+  - `tvapp/README.md`
+
+---
+
+## 十一、会话增量记录（2026-12-27 21:35）
+
+- 会话主要目的：修复用户报告的 4 个问题：(1) 同一源导入后多线路频道只显示一个源；(2) TXT 源排序错乱；(3) MENU 菜单线路列表不能滚动；(4) 凤凰新闻台小窗能播但全屏报"无有效源"。
+- 完成的主要任务：
+  - **问题 1（线路合并）**：经分析和 D2 实测，`M3uParser` 的 `Builder.add()` 合并逻辑正确——同分组同名频道用 `"$group\u0001$name"` 为Key合并。7789 TXT 源中凤凰中文 23 条线路全部正确合并（D2 截图确认角标 23）。用户的问题可能出自缓存未刷新或其他特殊格式源文件。
+  - **问题 2（TXT 排序）**：确认 TXT 源排序就是文件中 `#genre#` 分组标记的出现顺序（如超清频道→贵州频道→港澳台→央视频道），与代码逻辑无关。新增 `M3uParser.build()` 中的分组智能排序——按权重排列：央视(0)→卫视(1)→地方(2)→港澳台(3)→国际(4)→其余(5)，同分组内保持原文件顺序。另外 `clearCaches()` 现在会强制重新加载当前源，确保清缓存后排序立即生效。
+  - **问题 3（菜单线路滚动）** ✅：MENU→切换线路 左侧列由 `Column + forEachIndexed` 改为 `LazyColumn + itemsIndexed`，加 `rememberLazyListState()` + `LaunchedEffect(menuOption)` 自动滚动到焦点项。D2 实测确认 23 条线路从 01 到 23 全部可滚动访问。
+  - **问题 4（小窗播但全屏报无源）** ✅：在 `AppRoot.kt` 的 `onPlayChannel` 回调中，于导航到 Live 页面前先调用 `vm.clearChannelDead(channel)` 清除死台记录。首页 `MiniLivePreview` 独立 Controller 不检查死台、可正常播放，但进入 `LiveScreen` 时 `playChannel()` 会检查死台——之前可能因历史播放失败被标记为死台，导致明明小窗能播但全屏被跳过。
+- D2 实测确认：
+  - 菜单线路列表可正常上下滚动到底（01→23 全覆盖）
+  - 凤凰中文 23 条线路角标显示正确
+  - 应用正常播放、退出无残留
+- 修改文件：
+  - `tvapp/app/src/main/java/com/hongtv/tv/ui/LiveScreen.kt`（菜单 LazyColumn 滚动）
+  - `tvapp/app/src/main/java/com/hongtv/tv/AppRoot.kt`（进入播放前清死台）
+  - `tvapp/app/src/main/java/com/hongtv/tv/data/M3uParser.kt`（分组智能排序）
+  - `tvapp/app/src/main/java/com/hongtv/tv/AppViewModel.kt`（clearCaches 强制刷新）
+  - `tvapp/README.md`
