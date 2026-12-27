@@ -359,6 +359,15 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## 更新日志（Changelog）
 
+### v1.0.5（2026-12-27，正式签名版）
+
+`versionCode 6` / `versionName 1.0.5` · 资产 `YuanZhiBoTV-v1.0.5-release.apk` · MD5 `61a3d8e1144374d83210f5712ae42bfe` · SHA-256 `7bc21654300356ec7322ae060156af6e330d3aa6d304d811e4677823c85d24e9`
+
+- **IJK 同线重试链路**：起播改为域名优先，网络类失败后启用 IPv4 直连轮询；硬解异常时同线自动切软解重试一次，避免「同源 EXO 能播但 IJK 失败」被误判为整条线路不可用。
+- **弱线卡顿容忍**：双条件卡顿判定触发后先在当前线路重连最多 2 次（`MAX_STALL_RECONNECT_SAME_LINE = 2`），第三次才换线，避免轻抖动就切线。
+- **手动选线锁定**：手动切线路后仅允许同线内重连与硬/软解重试，失败即停在本线错误层，不再自动轮询其他线路（消除「手动选线后乱切源」）。频道已出过画面且仅因卡顿重连失败时保持本台，不自动跳下一频道。
+- 与 v1.0.1～v1.0.4 同签名，可直接覆盖升级，用户数据完整保留。
+
 ### v1.0.4（2026-12-26，正式签名版）
 
 `versionCode 5` / `versionName 1.0.4` · 资产 `YuanZhiBoTV-v1.0.4-release.apk` · MD5 `0cc626d823f384ea2a32d29e46f81d98` · SHA-256 `dff13d04b1f0715c789450c375e829572a46d943e7671528e8bf941de5e7d068`

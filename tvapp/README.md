@@ -545,3 +545,42 @@ tvapp/
 - 数据持久化当前为 SharedPreferences + JSON 缓存（未落 Room；接口已集中在 AppViewModel，后续可无痛替换）
 - 二维码分享、融合频道创建、频道排序/隐藏未做
 - 建议下一步：补独立节目单与搜索页；补 Room 与 Xtream/Stalker 多源类型；补融合频道创建与设置 3/7/8 模块
+
+## 七、会话增量记录（2026-12-27 11:10）
+
+- 会话主要目的：重梳 `EXO / IJK硬解 / IJK软解` 播放流程与“卡顿误跳下一个源”逻辑，解决同源 EXO 正常但 IJK 失败、以及弱线轻卡顿被过早切换的问题（D2 场景）。
+- 完成的主要任务：
+  - `LivePlayerController` 增加 IJK 同线重试链路：先走域名直连，失败后才启用 IPv4 直连轮询；硬解异常时同线自动切软解重试一次。
+  - 卡顿判定触发后新增“同线重连一次”机制，避免首次短时抖动就直接切下一条线路。
+  - `LiveScreen` 调整频道级自动换台：当前频道已出过画面且错误为“播放卡顿，自动重连”时保持本台，不再自动切下一频道。
+  - 执行 `./gradlew :app:compileDebugKotlin` 编译校验通过。
+- 修改文件：
+  - `tvapp/app/src/main/java/com/hongtv/tv/player/LivePlayerController.kt`
+  - `tvapp/app/src/main/java/com/hongtv/tv/ui/LiveScreen.kt`
+  - `智能体留言板.md`
+
+## 八、会话增量记录（2026-12-27 11:37）
+
+- 会话主要目的：在 D2（`192.168.1.88`）上直接实测并复盘“EXO 正常而 IJK 失败”“弱线轻卡顿被过早切线/切台”的真实表现，现场发现问题并修复。
+- 完成的主要任务：
+  - D2 实测覆盖：凤凰中文第 `5/17/23` 线路，分别验证 `IJK硬解`、`IJK软解`、`EXO` 的行为差异并抓取 `LivePlayer` 日志。
+  - 确认现象：`IJK` 下第 17 线路出现 `IJK 错误 -10000/0`（硬解失败后软解重试仍失败），第 23 线路出现连接超时；`EXO` 下对应线路未触发失败日志。
+  - 新发现并修复：弱线“卡顿后同线重连”阈值仍偏紧，第二次卡顿就切下一线；将 `MAX_STALL_RECONNECT_SAME_LINE` 从 `1` 调整为 `2`（允许两次同线重连后再换线）。
+  - D2 回归结果：第 5 线路实测日志显示 `stall reconnect attempt=1/2`、`attempt=2/2`，第三次卡顿才换到第 6 线路，符合“先保当前源再换线”的预期。
+  - 构建与部署：完成 `assembleRelease` 并回装 D2，确保设备实测基于最新代码。
+- 修改文件：
+  - `tvapp/app/src/main/java/com/hongtv/tv/player/LivePlayerController.kt`
+  - `tvapp/README.md`
+
+## 九、会话增量记录（2026-12-27 14:54）
+
+- 会话主要目的：在 D2（`192.168.1.88`）立即开展连续压测，重点排查“播放不流畅”与“乱切换源（线路自动跳转）”。
+- 完成的主要任务：
+  - 进行多段实机压测并抓取 `LivePlayer` 日志（IJK 硬解、EXO、手动选线场景）。
+  - 复现到“手动选线后发生错误仍继续自动轮询下一线”的乱切源行为。
+  - 新增“手动选线锁定”机制：手动切线后仍允许同线内重连/硬软解重试，但不会自动跳到其他线路，直接停在当前线错误层。
+  - 验证结果：D2 日志出现 `line locked by user, stop auto line switching ...`，确认已阻断手动选线后的自动跳线；同时保留自动模式下的正常自愈重连能力。
+  - 同步保留此前卡顿容忍策略：同线卡顿重连上限为 2（`attempt=1/2`、`attempt=2/2` 后再决定后续处理）。
+- 修改文件：
+  - `tvapp/app/src/main/java/com/hongtv/tv/player/LivePlayerController.kt`
+  - `tvapp/README.md`

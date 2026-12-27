@@ -286,6 +286,12 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
         if (controller.status.error == null) return@LaunchedEffect
         // 只有从未出现过真实直播画面的频道才记为死台：出过画面后的网络/卡顿中断不记；仅播放片头/宣传片后“播放结束”的也不算可用直播源
         if (!controller.everLiveSource) vm.markChannelDead(ch)
+        // 当前频道已出过画面且仅因卡顿重连失败：停留本台，避免自动跳到下一频道造成误切。
+        if (controller.everLiveSource && controller.status.error == "播放卡顿，自动重连") {
+            autoGaveUp = true
+            autoHint = "当前频道网络波动，已保持本台"
+            return@LaunchedEffect
+        }
         if (autoGaveUp || ch.id in autoTriedIds) return@LaunchedEffect
 
         val groupList = channels.filter { it.group == ch.group }

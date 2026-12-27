@@ -76,6 +76,10 @@ class LivePlayerController(private val context: Context) {
     private var ijkIps: List<String> = emptyList()
     private var ijkIpIndex = 0
     private var ijkHostHeader: String? = null
+    /** IJK 线路路由策略：优先域名，失败后再切 IPv4 直连轮询。 */
+    private var ijkUseIpRoute = false
+    /** IJK 硬解失败后，当前线路是否已切到软解重试。 */
+    private var ijkForceSoftDecode = false
     private var ijkLibsOk = true
     private var currentSurface: Surface? = null
     private var lastBuffered = 0L
@@ -105,6 +109,10 @@ class LivePlayerController(private val context: Context) {
     /** 本次线路播放中进入缓冲的次数（用于判断线路是否稳定，避免记住频繁缓冲的弱线） */
     var bufferingCount: Int = 0
         private set
+    /** 本条线路因“缓冲且位置不推进”触发的同线重连次数。 */
+    private var stallReconnectCount = 0
+    /** 手动切线后锁定当前线路：失败停在本线错误层，不自动跳到其他线路。 */
+    private var manualLineLocked = false
     private var behindLiveRetries = 0
     // 时移快进/回看状态：连按合并目标、seek 后期宽限与回直播恢复
     private var lastSeekTargetMs = -1L
@@ -170,6 +178,7 @@ class LivePlayerController(private val context: Context) {
         settings = newSettings
         ijkTried = false
         linesTried = 0
+        manualLineLocked = false
         everReadyInPlay = false
         everLiveSource = false
         startLine(startLineIndex.coerceIn(0, newLines.lastIndex))
@@ -183,6 +192,7 @@ class LivePlayerController(private val context: Context) {
         lineIndex = if (newLines.isEmpty()) 0 else startLineIndex.coerceIn(0, newLines.lastIndex)
         ijkTried = false
         linesTried = 0
+        manualLineLocked = false
         everReadyInPlay = false
         everLiveSource = false
         lastSeekTargetMs = -1L
@@ -264,6 +274,7 @@ class LivePlayerController(private val context: Context) {
         val n = lines.size
         val next = ((lineIndex + delta) % n + n) % n
         linesTried = 0
+        manualLineLocked = true
         startLine(next)
     }
 
@@ -271,6 +282,7 @@ class LivePlayerController(private val context: Context) {
     fun switchToLine(index: Int) {
         if (index !in lines.indices) return
         linesTried = 0
+        manualLineLocked = true
         startLine(index)
     }
 
@@ -399,7 +411,10 @@ class LivePlayerController(private val context: Context) {
         stallSince = 0L
         lastBuffering = false
         bufferingCount = 0
+        stallReconnectCount = 0
         behindLiveRetries = 0
+        ijkUseIpRoute = false
+        ijkForceSoftDecode = false
         lastSeekTargetMs = -1L
         lastSeekAtMs = 0L
         seekGraceUntilMs = 0L
@@ -513,6 +528,7 @@ class LivePlayerController(private val context: Context) {
         ijkIps = emptyList()
         ijkIpIndex = 0
         ijkHostHeader = null
+        ijkUseIpRoute = false
         if (ijkLibsOk) {
             try {
                 IjkMediaPlayer.loadLibrariesOnce(null)
@@ -531,11 +547,14 @@ class LivePlayerController(private val context: Context) {
             var hostHeader: String? = null
             try {
                 val uri = URI(line.url)
-                val host = uri.host
-                if (!host.isNullOrBlank() && !IPV4_REGEX.matches(host) && line.url.startsWith("http://", ignoreCase = true)) {
+                val host = uri.host?.trim().orEmpty()
+                if (host.isNotBlank() && !IPV4_REGEX.matches(host) && line.url.startsWith("http://", ignoreCase = true)) {
                     val addrs = InetAddress.getAllByName(host)
                     for (a in addrs) {
-                        if (a is Inet4Address && !v4s.contains(a.hostAddress)) v4s.add(a.hostAddress)
+                        if (a is Inet4Address) {
+                            val ipv4 = a.hostAddress ?: continue
+                            if (!v4s.contains(ipv4)) v4s.add(ipv4)
+                        }
                     }
                     hostHeader = if (uri.port != -1) "$host:${uri.port}" else host
                 }
@@ -557,7 +576,8 @@ class LivePlayerController(private val context: Context) {
             releaseIjk()
             val p = IjkMediaPlayer()
             p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", 1L)
-            if (settings.ijkSoftDecode) {
+            val useSoftDecode = settings.ijkSoftDecode || ijkForceSoftDecode
+            if (useSoftDecode) {
                 // 播放设置-IJK软解：关闭 MediaCodec 硬解，走 FFmpeg 软解
                 p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec", 0L)
             } else {
@@ -612,7 +632,7 @@ class LivePlayerController(private val context: Context) {
             var url = line.url
             val headers = LinkedHashMap<String, String>()
             val ip = ijkIps.getOrNull(ijkIpIndex)
-            if (ip != null && ijkHostHeader != null && url.startsWith("http://", ignoreCase = true)) {
+            if (ijkUseIpRoute && ip != null && ijkHostHeader != null && url.startsWith("http://", ignoreCase = true)) {
                 try {
                     val u = URI(url)
                     url = URI(u.scheme, null, ip, u.port, u.path, u.query, u.fragment).toString()
@@ -622,6 +642,11 @@ class LivePlayerController(private val context: Context) {
                 } catch (_: Throwable) {
                 }
             }
+            Log.i(
+                TAG,
+                "ijk prepare line=${lineIndex + 1}/${lines.size} mode=${if (useSoftDecode) "SOFT" else "HARD"} route=" +
+                    if (ijkUseIpRoute) "IPV4(${ijkIpIndex + 1}/${ijkIps.size.coerceAtLeast(1)})" else "DOMAIN"
+            )
             headers.putAll(line.headers)
             if (headers.isEmpty()) {
                 p.setDataSource(url)
@@ -653,6 +678,41 @@ class LivePlayerController(private val context: Context) {
         }
         handler.removeCallbacks(timeoutRunnable)
         handler.removeCallbacks(ijkReadyFallback)
+        if (msg == "播放卡顿，自动重连" && stallReconnectCount < MAX_STALL_RECONNECT_SAME_LINE) {
+            val line = lines.getOrNull(lineIndex)
+            if (line != null) {
+                stallReconnectCount++
+                Log.w(
+                    TAG,
+                    "stall reconnect line=${lineIndex + 1}/${lines.size} attempt=$stallReconnectCount/$MAX_STALL_RECONNECT_SAME_LINE core=$core"
+                )
+                when (core) {
+                    "MEDIA3" -> startMedia3(line)
+                    "IJK" -> startIjk(line)
+                }
+                return
+            }
+        }
+        if (core == "IJK" && shouldRetryIjkWithSoftDecode(msg)) {
+            val line = lines.getOrNull(lineIndex)
+            if (line != null) {
+                ijkForceSoftDecode = true
+                val ng = ++generation
+                status = PlaybackStatus(core = "IJK", buffering = true)
+                Log.w(TAG, "ijk hard decode failed, retry with soft decode line=${lineIndex + 1}/${lines.size} msg=$msg")
+                prepareIjk(line, ng)
+                return
+            }
+        }
+        if (core == "IJK" && shouldRetryIjkWithIpv4(msg) && !ijkUseIpRoute && ijkIps.isNotEmpty() && lines.getOrNull(lineIndex) != null) {
+            ijkUseIpRoute = true
+            ijkIpIndex = 0
+            val ng = ++generation
+            status = PlaybackStatus(core = "IJK", buffering = true)
+            Log.w(TAG, "ijk domain route failed, fallback to ipv4 line=${lineIndex + 1}/${lines.size} totalIps=${ijkIps.size} msg=$msg")
+            prepareIjk(lines[lineIndex], ng)
+            return
+        }
         if (core == "MEDIA3" && settings.playerCore == "AUTO" && !ijkTried) {
             val line = lines.getOrNull(lineIndex)
             if (line != null) {
@@ -662,7 +722,7 @@ class LivePlayerController(private val context: Context) {
             }
         }
         // IPv4 多地址轮询：某个 CDN 节点不通时换下一个地址重试
-        if (core == "IJK" && msg != "无视频画面" && ijkIpIndex + 1 < ijkIps.size && lines.getOrNull(lineIndex) != null) {
+        if (core == "IJK" && ijkUseIpRoute && msg != "无视频画面" && ijkIpIndex + 1 < ijkIps.size && lines.getOrNull(lineIndex) != null) {
             ijkIpIndex++
             handler.removeCallbacks(timeoutRunnable)
             val ng = ++generation
@@ -671,6 +731,12 @@ class LivePlayerController(private val context: Context) {
             return
         }
         // 本轮线路轮询：从当前线路的下一条继续，到头回到第 0 条，直到全部线路都失败
+        if (manualLineLocked) {
+            Log.w(TAG, "line locked by user, stop auto line switching at line=${lineIndex + 1}/${lines.size} msg=$msg")
+            status = status.copy(core = core, ready = false, buffering = false, error = msg)
+            onAllFailed?.invoke(msg)
+            return
+        }
         linesTried++
         if (linesTried < lines.size) {
             startLine((lineIndex + 1) % lines.size)
@@ -833,6 +899,21 @@ class LivePlayerController(private val context: Context) {
         }
     }
 
+    /** IJK 网络类失败（超时 / IO）先走 IPv4 直连轮询，避免直接切下一条线路。 */
+    private fun shouldRetryIjkWithIpv4(msg: String): Boolean {
+        if (msg == "无视频画面" || msg == "播放结束") return false
+        if (msg == "连接超时" || msg == "播放卡顿，自动重连") return true
+        if (!msg.startsWith("IJK 错误")) return false
+        return msg.contains("/-1004") || msg.contains("/-110") || msg.contains("/-1001") || msg.contains("/-1000")
+    }
+
+    /** IJK 硬解异常优先同线切软解重试一次，避免误判成整条线路不可用。 */
+    private fun shouldRetryIjkWithSoftDecode(msg: String): Boolean {
+        if (settings.ijkSoftDecode || ijkForceSoftDecode) return false
+        if (!msg.startsWith("IJK 错误")) return false
+        return !shouldRetryIjkWithIpv4(msg)
+    }
+
     private fun resolutionLabel(w: Int, h: Int): String {
         val shortSide = minOf(w, h)
         return when {
@@ -901,6 +982,8 @@ class LivePlayerController(private val context: Context) {
         private const val TAG = "LivePlayer"
         private const val STARTUP_TIMEOUT_MS = 12_000L
         private const val STALL_TIMEOUT_MS = 12_000L
+        // 弱线容忍：同一条线路允许多次“卡顿后原线重连”，避免轻度抖动就立刻切下一条源。
+        private const val MAX_STALL_RECONNECT_SAME_LINE = 2
         private const val SEEK_GRACE_MS = 8_000L
         private const val SEEK_RECOVER_MS = 4_500L
         private const val SEEK_MERGE_MS = 700L
