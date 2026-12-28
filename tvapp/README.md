@@ -625,3 +625,32 @@ tvapp/
   - `tvapp/app/src/main/java/com/hongtv/tv/data/M3uParser.kt`（分组智能排序）
   - `tvapp/app/src/main/java/com/hongtv/tv/AppViewModel.kt`（clearCaches 强制刷新）
   - `tvapp/README.md`
+
+---
+
+## 十二、弱线路自适应缓冲优化（2026-12-28 13:20）
+
+- 会话主要目的：优化弱线路（慢源）的播放连续性——某些频道只有一个能用但速度很慢的源，在正常缓冲配置下会频繁卡顿。
+- 完成的主要任务：
+  - **自适应缓冲策略**：在 `LivePlayerController` 中实现三级弱线检测与缓冲升级机制：
+    - **Level 0（正常）**：Media3 min/max=30-60s, playback/rebuffer=2.5-6s；IJK 8MB/30s/100帧。卡顿阈值 12s。
+    - **Level 1（弱线）**：Media3 60-120s/8-15s；IJK 16MB/60s/200帧。卡顿阈值最低 30s。
+    - **Level 2（极弱线）**：Media3 120-240s/15-25s；IJK 32MB/120s/300帧。卡顿阈值最低 60s。
+  - **弱线检测逻辑**（`detectWeakLine`）：每秒在 `updateStats` 中执行
+    - 滑动平均速率（指数移动平均 α=0.3）低于 50KB/s 且缓冲次数 ≥2 → 升级到 Level 1
+    - 缓冲次数 ≥4 或速率极低（< 25KB/s）→ 升级到 Level 2
+    - 检测到升级后在缓冲状态下自动重建播放器，使用更大缓冲参数
+  - **安全机制**：
+    - 10 秒冷却期防止短时间内反复重建（`WEAK_LINE_REBUILD_COOLDOWN_MS`）
+    - 切换线路时重置全部弱线状态
+    - 卡顿重连时保留并升级弱线等级，避免降回 Level 0
+    - 仅在已出画面（`everReadyInPlay`）后才触发重建
+  - **UI 诊断**：缓冲诊断框（`BufferInfoPanel`）新增弱线模式标记（⚡弱线 / ⚡⚡极弱线）和对应卡顿阈值提示
+  - **D2 实测验证**：
+    - 凤凰中文第 17 线路（当前不可用）：弱线检测正确升级到 L2，重建后仍超时→正确判定为死线
+    - CCTV-5 体育等正常线路：不触发弱线检测，快速起播不受影响
+    - 应用正常播放/退出无回归
+- 修改文件：
+  - `tvapp/app/src/main/java/com/hongtv/tv/player/LivePlayerController.kt`（+187 行核心逻辑）
+  - `tvapp/app/src/main/java/com/hongtv/tv/ui/LiveScreen.kt`（BufferInfoPanel 弱线显示）
+  - `tvapp/README.md`
