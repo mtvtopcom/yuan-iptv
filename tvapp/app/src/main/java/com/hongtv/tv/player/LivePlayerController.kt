@@ -118,6 +118,25 @@ class LivePlayerController(private val context: Context) {
     val isManualLineLocked: Boolean
         get() = manualLineLocked
     /** 最近一次检测到有效下载速率（>0KB/s）的时间戳，用于区分“断流”与“慢流”。 */
+    // ── 弱线路自适应缓冲（Weak Source Adaptive Buffering） ──
+    // 检测到慢线（起播后频繁缓冲/速率持续低于消耗码率）时自动切换到大缓冲模式，
+    // 用更长的起播前缓冲 + 更大的缓冲池 + 更宽松的卡顿判定阈值来换取播放连续性。
+    /**
+     * 弱线模式等级：
+     * - 0 = 正常模式（默认参数）
+     * - 1 = 弱线模式（首次检测到慢源：加大缓冲，拉长卡顿阈值）
+     * - 2 = 极弱线模式（反复缓冲：进一步加大缓冲池，最大限度容忍）
+     */
+    private var weakLineLevel = 0
+    /** 弱线模式下的滑动窗口平均速率（KB/s），按指数移动平均计算 */
+    private var avgSpeedKBps = 0.0
+    /** 进入弱线模式后是否已经用新参数重建过播放器 */
+    private var weakLineRebuffered = false
+    /** 上一次弱线重建时间戳，防止短时间内反复重建（冷却 10 秒） */
+    private var weakLineLastRebuildAtMs = 0L
+    /** 当前弱线模式等级（供上层 UI 诊断显示） */
+    val currentWeakLineLevel: Int get() = weakLineLevel
+
     private var lastDataFlowAtMs = 0L
     private var behindLiveRetries = 0
     // 时移快进/回看状态：连按合并目标、seek 后期宽限与回直播恢复
@@ -426,6 +445,11 @@ class LivePlayerController(private val context: Context) {
         lastSeekAtMs = 0L
         seekGraceUntilMs = 0L
         seekRecovered = false
+        // 切线路时重置弱线自适应状态（同一条线路内因卡顿重建时保留 weakLineLevel）
+        weakLineLevel = 0
+        avgSpeedKBps = 0.0
+        weakLineRebuffered = false
+        weakLineLastRebuildAtMs = 0L
         status = PlaybackStatus(core = "", buffering = true)
         when (settings.playerCore) {
             "IJK" -> startIjk(line)
@@ -452,15 +476,13 @@ class LivePlayerController(private val context: Context) {
             if (line.headers.isNotEmpty()) {
                 factory.setDefaultRequestProperties(line.headers)
             }
+            // 弱线自适应缓冲：根据 weakLineLevel 动态选择缓冲参数
+            val bufParams = weakLineMedia3Buffers()
             val p = ExoPlayer.Builder(context)
                 .setLoadControl(
                     DefaultLoadControl.Builder()
-                        // 直播弱网场景下适当加大缓存窗口，降低“秒播后很快卡住”的概率。
                         .setBufferDurationsMs(
-                            MEDIA3_MIN_BUFFER_MS,
-                            MEDIA3_MAX_BUFFER_MS,
-                            MEDIA3_BUFFER_FOR_PLAYBACK_MS,
-                            MEDIA3_BUFFER_FOR_REBUFFER_MS
+                            bufParams[0], bufParams[1], bufParams[2], bufParams[3]
                         )
                         .build()
                 )
@@ -594,12 +616,13 @@ class LivePlayerController(private val context: Context) {
             releaseIjk()
             val p = IjkMediaPlayer()
             p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", 1L)
-            // 弱网直播源：优先攒更稳的缓存，减少“起播快但几秒后频繁卡顿”的重连抖动。
+            // 弱线自适应缓冲：根据 weakLineLevel 动态选择 IJK 缓冲参数
+            val ijkBuf = weakLineIjkBuffers()
             p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", 1L)
             p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "infbuf", 1L)
-            p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max-buffer-size", IJK_MAX_BUFFER_BYTES)
-            p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max_cached_duration", IJK_MAX_CACHED_DURATION_MS)
-            p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "min-frames", IJK_MIN_FRAMES)
+            p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max-buffer-size", ijkBuf[0])
+            p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max_cached_duration", ijkBuf[1])
+            p.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "min-frames", ijkBuf[2])
             // 弱网下尽量自动续连，降低源端短断流导致的整体重建开销。
             p.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "reconnect", 1L)
             p.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "reconnect_streamed", 1L)
@@ -719,9 +742,15 @@ class LivePlayerController(private val context: Context) {
             val line = lines.getOrNull(lineIndex)
             if (line != null) {
                 stallReconnectCount++
+                // 卡顿重连时升级弱线等级：保留上一轮检测到的弱线信息，用更大缓冲重建播放器
+                if (weakLineLevel < 2) {
+                    weakLineLevel = (weakLineLevel + 1).coerceAtMost(2)
+                    weakLineRebuffered = false
+                    Log.i(TAG, "weak line level upgraded to $weakLineLevel on stall reconnect")
+                }
                 Log.w(
                     TAG,
-                    "stall reconnect line=${lineIndex + 1}/${lines.size} attempt=$stallReconnectCount/$MAX_STALL_RECONNECT_SAME_LINE core=$core"
+                    "stall reconnect line=${lineIndex + 1}/${lines.size} attempt=$stallReconnectCount/$MAX_STALL_RECONNECT_SAME_LINE core=$core weakLevel=$weakLineLevel"
                 )
                 when (core) {
                     "MEDIA3" -> startMedia3(line)
@@ -851,6 +880,8 @@ class LivePlayerController(private val context: Context) {
         // 统计本次线路的缓冲次数（false→true 记一次），用于判断线路是否稳定
         if (status.buffering && !lastBuffering) bufferingCount++
         lastBuffering = status.buffering
+        // 弱线检测：通过滑动平均速率判断源质量，自动升级缓冲策略
+        detectWeakLine()
         checkStall()
     }
 
@@ -934,10 +965,16 @@ class LivePlayerController(private val context: Context) {
             return
         }
         val hasRecentDataFlow = lastDataFlowAtMs > 0L && (now - lastDataFlowAtMs) <= STALL_DATA_FLOW_WINDOW_MS
-        val stallTimeout = when {
+        // 弱线模式下拉长卡顿判定阈值：有数据流入的弱线应给更多缓冲时间
+        val baseStallTimeout = when {
             manualLineLocked && hasRecentDataFlow -> STALL_TIMEOUT_LOCKED_LINE_WITH_DATA_MS
             hasRecentDataFlow -> STALL_TIMEOUT_WITH_DATA_MS
             else -> STALL_TIMEOUT_MS
+        }
+        val stallTimeout = when (weakLineLevel) {
+            1 -> (baseStallTimeout * 1.5).toLong().coerceAtLeast(WEAK_LINE_STALL_TIMEOUT_L1_MS)
+            2 -> (baseStallTimeout * 2.0).toLong().coerceAtLeast(WEAK_LINE_STALL_TIMEOUT_L2_MS)
+            else -> baseStallTimeout
         }
         if (now - stallSince >= stallTimeout) {
             Log.w(
@@ -962,6 +999,112 @@ class LivePlayerController(private val context: Context) {
         if (settings.ijkSoftDecode || ijkForceSoftDecode) return false
         if (!msg.startsWith("IJK 错误")) return false
         return !shouldRetryIjkWithIpv4(msg)
+    }
+
+    // ── 弱线路自适应缓冲：检测与参数选择 ──
+
+    /**
+     * 弱线检测逻辑（每秒在 updateStats 中调用）：
+     * 1. 更新滑动平均下载速率（指数移动平均，α=0.3）
+     * 2. 已出画面且正在缓冲（buffering=true）时，检查平均速率是否低于阈值
+     * 3. 缓冲次数达到阈值时升级弱线等级
+     * 4. 升级后标记需要重建播放器（用更大缓冲参数）
+     */
+    private fun detectWeakLine() {
+        if (!status.ready && !everReadyInPlay) return
+        // 更新滑动平均速率
+        val speed = status.speedKBps.toDouble()
+        avgSpeedKBps = if (avgSpeedKBps <= 0.0) speed else avgSpeedKBps * 0.7 + speed * 0.3
+
+        val shouldUpgrade = when (weakLineLevel) {
+            0 -> {
+                // 正常模式 → 弱线模式：缓冲次数 ≥2 且平均速率低于阈值
+                bufferingCount >= WEAK_LINE_DETECT_REBUF_COUNT &&
+                    avgSpeedKBps > 0.0 && avgSpeedKBps < WEAK_LINE_SPEED_THRESHOLD_KBPS
+            }
+            1 -> {
+                // 弱线模式 → 极弱线模式：缓冲次数 ≥4 或速率极低
+                bufferingCount >= WEAK_LINE_DETECT_REBUF_COUNT * 2 ||
+                    (avgSpeedKBps > 0.0 && avgSpeedKBps < WEAK_LINE_SPEED_THRESHOLD_KBPS / 2)
+            }
+            else -> false
+        }
+        if (shouldUpgrade) {
+            weakLineLevel = (weakLineLevel + 1).coerceAtMost(2)
+            weakLineRebuffered = false
+            Log.i(
+                TAG,
+                "weak line detected: level=$weakLineLevel avgSpeed=${avgSpeedKBps.toInt()}KB/s " +
+                    "bufCount=$bufferingCount line=${lineIndex + 1}/${lines.size}"
+            )
+        }
+        // 弱线模式已激活但尚未用新参数重建播放器：在缓冲状态下触发重建（带冷却期）
+        val nowMs = System.currentTimeMillis()
+        if (weakLineLevel > 0 && !weakLineRebuffered && status.buffering && everReadyInPlay
+            && (nowMs - weakLineLastRebuildAtMs) >= WEAK_LINE_REBUILD_COOLDOWN_MS
+        ) {
+            weakLineRebuffered = true
+            weakLineLastRebuildAtMs = nowMs
+            val line = this.lines.getOrNull(lineIndex) ?: return
+            Log.i(
+                TAG,
+                "rebuilding player with weak line buffers: level=$weakLineLevel core=${status.core} " +
+                    "line=${lineIndex + 1}/${this.lines.size} avgSpeed=${avgSpeedKBps.toInt()}KB/s"
+            )
+            when (status.core) {
+                "MEDIA3" -> startMedia3(line)
+                "IJK" -> startIjk(line)
+            }
+        }
+    }
+
+
+    /**
+     * 根据当前弱线等级返回 Media3 缓冲参数 [minBuffer, maxBuffer, playbackBuffer, rebufferBuffer]
+     * - Level 0：标准参数，快速起播
+     * - Level 1：加大起播缓冲和重缓冲阈值，拉长缓冲池
+     * - Level 2：最大缓冲池，最长起播预缓冲
+     */
+    private fun weakLineMedia3Buffers(): IntArray = when (weakLineLevel) {
+        1 -> intArrayOf(
+            WEAK_L1_MEDIA3_MIN_BUFFER_MS,
+            WEAK_L1_MEDIA3_MAX_BUFFER_MS,
+            WEAK_L1_MEDIA3_BUFFER_FOR_PLAYBACK_MS,
+            WEAK_L1_MEDIA3_BUFFER_FOR_REBUFFER_MS
+        )
+        2 -> intArrayOf(
+            WEAK_L2_MEDIA3_MIN_BUFFER_MS,
+            WEAK_L2_MEDIA3_MAX_BUFFER_MS,
+            WEAK_L2_MEDIA3_BUFFER_FOR_PLAYBACK_MS,
+            WEAK_L2_MEDIA3_BUFFER_FOR_REBUFFER_MS
+        )
+        else -> intArrayOf(
+            MEDIA3_MIN_BUFFER_MS,
+            MEDIA3_MAX_BUFFER_MS,
+            MEDIA3_BUFFER_FOR_PLAYBACK_MS,
+            MEDIA3_BUFFER_FOR_REBUFFER_MS
+        )
+    }
+
+    /**
+     * 根据当前弱线等级返回 IJK 缓冲参数 [maxBufferBytes, maxCachedDurationMs, minFrames]
+     */
+    private fun weakLineIjkBuffers(): LongArray = when (weakLineLevel) {
+        1 -> longArrayOf(
+            WEAK_L1_IJK_MAX_BUFFER_BYTES,
+            WEAK_L1_IJK_MAX_CACHED_DURATION_MS,
+            WEAK_L1_IJK_MIN_FRAMES
+        )
+        2 -> longArrayOf(
+            WEAK_L2_IJK_MAX_BUFFER_BYTES,
+            WEAK_L2_IJK_MAX_CACHED_DURATION_MS,
+            WEAK_L2_IJK_MIN_FRAMES
+        )
+        else -> longArrayOf(
+            IJK_MAX_BUFFER_BYTES,
+            IJK_MAX_CACHED_DURATION_MS,
+            IJK_MIN_FRAMES
+        )
     }
 
     private fun resolutionLabel(w: Int, h: Int): String {
@@ -1049,5 +1192,37 @@ class LivePlayerController(private val context: Context) {
         private const val SEEK_MERGE_MS = 700L
         private const val SEEK_EDGE_MARGIN_MS = 1_500L
         private const val SANE_LIVE_LIMIT_MS = 12L * 3600L * 1000L
+
+        // ── 弱线路自适应缓冲常量 ──
+        // 弱线检测阈值
+        private const val WEAK_LINE_SPEED_THRESHOLD_KBPS = 50.0  // 平均速率低于此值视为弱线（KB/s）
+        private const val WEAK_LINE_DETECT_REBUF_COUNT = 2       // 缓冲次数达到此值触发 Level 1
+        private const val WEAK_LINE_REBUILD_COOLDOWN_MS = 10_000L  // 重建冷却 10 秒
+
+        // Level 1 弱线模式 - Media3 缓冲（加大到正常的 2 倍）
+        private const val WEAK_L1_MEDIA3_MIN_BUFFER_MS = 60_000       // 60s 最小缓冲
+        private const val WEAK_L1_MEDIA3_MAX_BUFFER_MS = 120_000      // 120s 最大缓冲
+        private const val WEAK_L1_MEDIA3_BUFFER_FOR_PLAYBACK_MS = 8_000  // 8s 起播前缓冲
+        private const val WEAK_L1_MEDIA3_BUFFER_FOR_REBUFFER_MS = 15_000 // 15s 再缓冲阈值
+
+        // Level 2 极弱线模式 - Media3 缓冲（最大限度容忍）
+        private const val WEAK_L2_MEDIA3_MIN_BUFFER_MS = 120_000      // 120s 最小缓冲
+        private const val WEAK_L2_MEDIA3_MAX_BUFFER_MS = 240_000      // 240s 最大缓冲（4分钟）
+        private const val WEAK_L2_MEDIA3_BUFFER_FOR_PLAYBACK_MS = 15_000 // 15s 起播前缓冲
+        private const val WEAK_L2_MEDIA3_BUFFER_FOR_REBUFFER_MS = 25_000 // 25s 再缓冲阈值
+
+        // Level 1 弱线模式 - IJK 缓冲
+        private const val WEAK_L1_IJK_MAX_BUFFER_BYTES = 16L * 1024L * 1024L  // 16MB
+        private const val WEAK_L1_IJK_MAX_CACHED_DURATION_MS = 60_000L         // 60s
+        private const val WEAK_L1_IJK_MIN_FRAMES = 200L
+
+        // Level 2 极弱线模式 - IJK 缓冲
+        private const val WEAK_L2_IJK_MAX_BUFFER_BYTES = 32L * 1024L * 1024L  // 32MB
+        private const val WEAK_L2_IJK_MAX_CACHED_DURATION_MS = 120_000L        // 120s
+        private const val WEAK_L2_IJK_MIN_FRAMES = 300L
+
+        // 弱线模式下的卡顿判定最小阈值（即使基础阈值较低，弱线也不会低于此值）
+        private const val WEAK_LINE_STALL_TIMEOUT_L1_MS = 30_000L   // 30s
+        private const val WEAK_LINE_STALL_TIMEOUT_L2_MS = 60_000L   // 60s
     }
 }

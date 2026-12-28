@@ -806,6 +806,7 @@ fun LiveScreen(vm: AppViewModel, onBackHome: () -> Unit) {
                     status = status,
                     settings = settings,
                     bufferingCount = controller.bufferingCount,
+                    weakLineLevel = controller.currentWeakLineLevel,
                     bufferedSec = if (bufferSinceMs > 0) ((now - bufferSinceMs) / 1000L).coerceAtLeast(0L) else 0L,
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -1133,6 +1134,7 @@ private fun BufferInfoPanel(
     status: PlaybackStatus,
     settings: AppSettings,
     bufferingCount: Int,
+    weakLineLevel: Int = 0,
     bufferedSec: Long,
     modifier: Modifier = Modifier
 ) {
@@ -1176,10 +1178,20 @@ private fun BufferInfoPanel(
         }
         BufferInfoRow("频道", "${channel.name}（${channel.group}）")
         BufferInfoRow("线路", "${lineIndex + 1}/$lineCount · ${qualityTag(lineUrl)} · $lineUrl")
-        BufferInfoRow("内核", "$coreLabel · 缓冲次数 $bufferingCount")
+        val weakLabel = when (weakLineLevel) {
+            1 -> " · ⚡弱线模式"
+            2 -> " · ⚡⚡极弱线模式"
+            else -> ""
+        }
+        BufferInfoRow("内核", "$coreLabel · 缓冲次数 $bufferingCount$weakLabel")
         BufferInfoRow("画面", visualText)
         BufferInfoRow("位置", positionText)
-        BufferInfoRow("状态", if (status.ready) "已出画面 · 持续缓冲且位置不推进 12 秒将自动重连/换线" else "加载中…")
+        val stallHint = when (weakLineLevel) {
+            1 -> "30"
+            2 -> "60"
+            else -> "12"
+        }
+        BufferInfoRow("状态", if (status.ready) "已出画面 · 持续缓冲不推进 ${stallHint}s 将自动重连" else "加载中…")
     }
 }
 
