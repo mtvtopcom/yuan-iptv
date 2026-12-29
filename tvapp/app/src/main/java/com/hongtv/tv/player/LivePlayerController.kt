@@ -779,12 +779,20 @@ class LivePlayerController(private val context: Context) {
             prepareIjk(lines[lineIndex], ng)
             return
         }
+        // AUTO 模式下 Media3 失败：非 HLS 源仍降级 IJK 兜底（RTMP/FLV 等 Media3 不擅长的协议），
+        // HLS (.m3u8/.m3u) 源则跳过 IJK 直接换线（实测 Media3 对 HLS 支持完善，
+        // IJK 对同一条不可达/超时的 HLS 线路同样会失败，白等 12s+ 且增加 ANR 风险）。
         if (core == "MEDIA3" && settings.playerCore == "AUTO" && !ijkTried) {
             val line = lines.getOrNull(lineIndex)
-            if (line != null) {
+            if (line != null && !isHlsUrl(line.url)) {
                 ijkTried = true
+                Log.i(TAG, "non-HLS source, fallback to IJK: ${line.url.take(80)}")
                 startIjk(line)
                 return
+            }
+            // HLS 源跳过 IJK，直接进入下一条线路轮询
+            if (line != null) {
+                Log.i(TAG, "HLS source, skip IJK fallback: line=${lineIndex + 1}/${lines.size}")
             }
         }
         // IPv4 多地址轮询：某个 CDN 节点不通时换下一个地址重试
@@ -1105,6 +1113,12 @@ class LivePlayerController(private val context: Context) {
             IJK_MAX_CACHED_DURATION_MS,
             IJK_MIN_FRAMES
         )
+    }
+
+    /** HLS 源判定：URL 路径以 .m3u8 / .m3u 结尾（忽略查询参数） */
+    private fun isHlsUrl(url: String): Boolean {
+        val path = try { URI(url).path?.lowercase().orEmpty() } catch (_: Throwable) { url.lowercase() }
+        return path.endsWith(".m3u8") || path.endsWith(".m3u")
     }
 
     private fun resolutionLabel(w: Int, h: Int): String {
