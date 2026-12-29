@@ -654,3 +654,23 @@ tvapp/
   - `tvapp/app/src/main/java/com/hongtv/tv/player/LivePlayerController.kt`（+187 行核心逻辑）
   - `tvapp/app/src/main/java/com/hongtv/tv/ui/LiveScreen.kt`（BufferInfoPanel 弱线显示）
   - `tvapp/README.md`
+
+---
+
+## 十二·补、AUTO 模式 HLS 源跳过 IJK 兜底（2026-12-29 15:30）
+
+- 会话主要目的：分析 Media3 与 IJK 的兜底必要性，优化 AUTO 模式下的失败重试效率。
+- 分析结论：
+  - 从 D2 全部历史 logcat 和实测记录中，**未找到一例 "Media3 播放 HLS 失败但 IJK 成功" 的案例**
+  - 每次 Media3 对 HLS 超时/错误，IJK 兜底也会遇到相同问题（源不可达是网络层问题，不是内核问题）
+  - IJK 兜底一条线路额外消耗 12-15 秒，且 `reset()` 有 ANR 风险
+  - 非 HLS 源（FLV/RTMP/HTTP-TS）理论上 IJK 的 FFmpeg 更宽容，仍值得保留兜底
+- 完成的修改：
+  - `onCoreFailure` 中 AUTO 模式 Media3 失败的降级分支增加 `isHlsUrl()` 判断
+  - HLS 源（路径以 `.m3u8` / `.m3u` 结尾）：**跳过 IJK 兜底**，直接进入下一条线路轮询
+  - 非 HLS 源（FLV/RTMP 等）：**保留 IJK 兜底**，行为不变
+  - 用户手动选择 "IJK 硬解" / "IJK 软解" 不受影响（`settings.playerCore != "AUTO"`）
+- 预期效果：一条 HLS 死线路从原来的 "Media3 12s + IJK 12s = ~24s" 缩短为 "Media3 12s"，23 条全死线路节省约 4-5 分钟
+- 修改文件：
+  - `tvapp/app/src/main/java/com/hongtv/tv/player/LivePlayerController.kt`（+15 行）
+  - `tvapp/README.md`
