@@ -134,8 +134,8 @@ class LivePlayerController(private val context: Context) {
     private var weakLineRebuffered = false
     /** 上一次弱线重建时间戳，防止短时间内反复重建（冷却 10 秒） */
     private var weakLineLastRebuildAtMs = 0L
-    /** 当前弱线模式等级（供上层 UI 诊断显示） */
-    val currentWeakLineLevel: Int get() = weakLineLevel
+    /** 当前生效的缓冲等级（供上层 UI 诊断显示） */
+    val currentWeakLineLevel: Int get() = effectiveBufferLevel()
 
     private var lastDataFlowAtMs = 0L
     private var behindLiveRetries = 0
@@ -979,7 +979,8 @@ class LivePlayerController(private val context: Context) {
             hasRecentDataFlow -> STALL_TIMEOUT_WITH_DATA_MS
             else -> STALL_TIMEOUT_MS
         }
-        val stallTimeout = when (weakLineLevel) {
+        val bufLevel = effectiveBufferLevel()
+        val stallTimeout = when (bufLevel) {
             1 -> (baseStallTimeout * 1.5).toLong().coerceAtLeast(WEAK_LINE_STALL_TIMEOUT_L1_MS)
             2 -> (baseStallTimeout * 2.0).toLong().coerceAtLeast(WEAK_LINE_STALL_TIMEOUT_L2_MS)
             else -> baseStallTimeout
@@ -1019,6 +1020,8 @@ class LivePlayerController(private val context: Context) {
      * 4. 升级后标记需要重建播放器（用更大缓冲参数）
      */
     private fun detectWeakLine() {
+        // 用户手动选择了固定缓冲模式（非 AUTO）时，不需要自动检测和动态升级
+        if (settings.bufferMode != "AUTO") return
         if (!status.ready && !everReadyInPlay) return
         // 更新滑动平均速率
         val speed = status.speedKBps.toDouble()
@@ -1068,51 +1071,69 @@ class LivePlayerController(private val context: Context) {
 
 
     /**
-     * 根据当前弱线等级返回 Media3 缓冲参数 [minBuffer, maxBuffer, playbackBuffer, rebufferBuffer]
-     * - Level 0：标准参数，快速起播
-     * - Level 1：加大起播缓冲和重缓冲阈值，拉长缓冲池
-     * - Level 2：最大缓冲池，最长起播预缓冲
+     * 根据缓冲模式返回 Media3 缓冲参数 [minBuffer, maxBuffer, playbackBuffer, rebufferBuffer]
+     * 用户设置优先：NORMAL/WEAK/VERY_WEAK 直接使用对应参数；AUTO 由自适应检测决定。
      */
-    private fun weakLineMedia3Buffers(): IntArray = when (weakLineLevel) {
-        1 -> intArrayOf(
-            WEAK_L1_MEDIA3_MIN_BUFFER_MS,
-            WEAK_L1_MEDIA3_MAX_BUFFER_MS,
-            WEAK_L1_MEDIA3_BUFFER_FOR_PLAYBACK_MS,
-            WEAK_L1_MEDIA3_BUFFER_FOR_REBUFFER_MS
-        )
-        2 -> intArrayOf(
-            WEAK_L2_MEDIA3_MIN_BUFFER_MS,
-            WEAK_L2_MEDIA3_MAX_BUFFER_MS,
-            WEAK_L2_MEDIA3_BUFFER_FOR_PLAYBACK_MS,
-            WEAK_L2_MEDIA3_BUFFER_FOR_REBUFFER_MS
-        )
-        else -> intArrayOf(
-            MEDIA3_MIN_BUFFER_MS,
-            MEDIA3_MAX_BUFFER_MS,
-            MEDIA3_BUFFER_FOR_PLAYBACK_MS,
-            MEDIA3_BUFFER_FOR_REBUFFER_MS
-        )
+    private fun weakLineMedia3Buffers(): IntArray {
+        val level = effectiveBufferLevel()
+        return when (level) {
+            1 -> intArrayOf(
+                WEAK_L1_MEDIA3_MIN_BUFFER_MS,
+                WEAK_L1_MEDIA3_MAX_BUFFER_MS,
+                WEAK_L1_MEDIA3_BUFFER_FOR_PLAYBACK_MS,
+                WEAK_L1_MEDIA3_BUFFER_FOR_REBUFFER_MS
+            )
+            2 -> intArrayOf(
+                WEAK_L2_MEDIA3_MIN_BUFFER_MS,
+                WEAK_L2_MEDIA3_MAX_BUFFER_MS,
+                WEAK_L2_MEDIA3_BUFFER_FOR_PLAYBACK_MS,
+                WEAK_L2_MEDIA3_BUFFER_FOR_REBUFFER_MS
+            )
+            else -> intArrayOf(
+                MEDIA3_MIN_BUFFER_MS,
+                MEDIA3_MAX_BUFFER_MS,
+                MEDIA3_BUFFER_FOR_PLAYBACK_MS,
+                MEDIA3_BUFFER_FOR_REBUFFER_MS
+            )
+        }
     }
 
     /**
-     * 根据当前弱线等级返回 IJK 缓冲参数 [maxBufferBytes, maxCachedDurationMs, minFrames]
+     * 根据缓冲模式返回 IJK 缓冲参数 [maxBufferBytes, maxCachedDurationMs, minFrames]
      */
-    private fun weakLineIjkBuffers(): LongArray = when (weakLineLevel) {
-        1 -> longArrayOf(
-            WEAK_L1_IJK_MAX_BUFFER_BYTES,
-            WEAK_L1_IJK_MAX_CACHED_DURATION_MS,
-            WEAK_L1_IJK_MIN_FRAMES
-        )
-        2 -> longArrayOf(
-            WEAK_L2_IJK_MAX_BUFFER_BYTES,
-            WEAK_L2_IJK_MAX_CACHED_DURATION_MS,
-            WEAK_L2_IJK_MIN_FRAMES
-        )
-        else -> longArrayOf(
-            IJK_MAX_BUFFER_BYTES,
-            IJK_MAX_CACHED_DURATION_MS,
-            IJK_MIN_FRAMES
-        )
+    private fun weakLineIjkBuffers(): LongArray {
+        val level = effectiveBufferLevel()
+        return when (level) {
+            1 -> longArrayOf(
+                WEAK_L1_IJK_MAX_BUFFER_BYTES,
+                WEAK_L1_IJK_MAX_CACHED_DURATION_MS,
+                WEAK_L1_IJK_MIN_FRAMES
+            )
+            2 -> longArrayOf(
+                WEAK_L2_IJK_MAX_BUFFER_BYTES,
+                WEAK_L2_IJK_MAX_CACHED_DURATION_MS,
+                WEAK_L2_IJK_MIN_FRAMES
+            )
+            else -> longArrayOf(
+                IJK_MAX_BUFFER_BYTES,
+                IJK_MAX_CACHED_DURATION_MS,
+                IJK_MIN_FRAMES
+            )
+        }
+    }
+
+    /**
+     * 生效的缓冲等级：用户手动设置优先，AUTO 模式下由自适应检测决定。
+     * - AUTO：weakLineLevel（0/1/2，自适应检测动态升级）
+     * - NORMAL：强制 0（标准快速起播）
+     * - WEAK：强制 1（大缓冲，适合慢源）
+     * - VERY_WEAK：强制 2（最大缓冲，适合极慢源）
+     */
+    private fun effectiveBufferLevel(): Int = when (settings.bufferMode) {
+        "NORMAL" -> 0
+        "WEAK" -> 1
+        "VERY_WEAK" -> 2
+        else -> weakLineLevel  // AUTO：由自适应检测决定
     }
 
     /** HLS 源判定：URL 路径以 .m3u8 / .m3u 结尾（忽略查询参数） */

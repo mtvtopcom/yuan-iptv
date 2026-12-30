@@ -10,6 +10,8 @@ data class AppSettings(
     val blackBeforeSwitch: Boolean = true,
     val playerVolume: Float = 1f,              // 0f..1f
     val muted: Boolean = false,
+    /** 缓冲模式：AUTO=自动检测弱线并升级 | NORMAL=标准快速起播 | WEAK=大缓冲 | VERY_WEAK=最大缓冲 */
+    val bufferMode: String = "AUTO",
     // 选台与频道列表
     val channelUiStyle: String = "CLASSIC",    // CLASSIC | COMPACT
     val showSourceList: Boolean = true,
@@ -44,7 +46,7 @@ data class AppSettings(
 object SettingsStore {
     private const val PREF = "tvapp"
     private val KEY_NAMES = listOf(
-        "playerCore", "ijkSoftDecode", "aspectRatio", "blackBeforeSwitch", "playerVolume", "muted",
+        "playerCore", "ijkSoftDecode", "aspectRatio", "blackBeforeSwitch", "playerVolume", "muted", "bufferMode",
         "channelUiStyle", "showSourceList", "showChannelDetail", "epgAlwaysExpanded", "showNumberWithLogo",
         "showChannelLogo", "logoOverride", "logoProvider",
         "themeMode", "uiScale", "startupPage", "showLiveClock", "autoStartOnBoot",
@@ -83,6 +85,7 @@ object SettingsStore {
             blackBeforeSwitch = prefs.getBoolean("blackBeforeSwitch", d.blackBeforeSwitch),
             playerVolume = prefs.getFloat("playerVolume", d.playerVolume),
             muted = prefs.getBoolean("muted", d.muted),
+            bufferMode = prefs.getString("bufferMode", d.bufferMode) ?: d.bufferMode,
             channelUiStyle = prefs.getString("channelUiStyle", d.channelUiStyle) ?: d.channelUiStyle,
             showSourceList = prefs.getBoolean("showSourceList", d.showSourceList),
             showChannelDetail = prefs.getBoolean("showChannelDetail", d.showChannelDetail),
@@ -117,6 +120,7 @@ object SettingsStore {
             putBoolean("blackBeforeSwitch", s.blackBeforeSwitch)
             putFloat("playerVolume", s.playerVolume)
             putBoolean("muted", s.muted)
+            putString("bufferMode", s.bufferMode)
             putString("channelUiStyle", s.channelUiStyle)
             putBoolean("showSourceList", s.showSourceList)
             putBoolean("showChannelDetail", s.showChannelDetail)

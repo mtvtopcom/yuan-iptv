@@ -359,6 +359,15 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## 更新日志（Changelog）
 
+### v1.0.6（2026-12-30，正式签名版）
+
+`versionCode 7` / `versionName 1.0.6` · 资产 `YuanZhiBoTV-v1.0.6-release.apk` · MD5 `e983cde45275a1c121b2dd4e34f08ca8` · SHA-256 `cda591d4815f36f64064f58f7747017e4c56ceaffeb51bf2e055cd93b4c49dc7`
+
+- **菜单线路列表与分组排序**：MENU 切换线路改用 `LazyColumn` 支持滚动查看 10+ 条线路；M3U 分组按「央视 → 卫视 → 地方 → 港澳台 → 国际 → 其余」稳定排序；首页点击播放前清除该频道死台记录（解决小窗能播、全屏报无源）；「清空缓存」后强制重新加载当前源。
+- **弱线路自适应缓冲**：滑动平均速率检测慢源自动升级缓冲等级（Level 0 标准 / Level 1 大缓冲 / Level 2 最大缓冲，Media3 与 IJK 参数同步调整，卡顿时仅放宽阈值、双条件判据不变），缓冲中自动重建播放器、10 秒冷却、切线重置，诊断框显示当前缓冲等级与阈值。
+- **手动缓冲模式**：播放设置新增「缓冲模式」选项（自动 / 标准 / 大缓冲 / 最大缓冲），手动选择后固定对应缓冲等级并停止自适应升级；AUTO 模式下 HLS（`.m3u8`/`.m3u`）在 Media3 失败后跳过 IJK 兜底直接换线，避免白等 12 秒以上。
+- 与 v1.0.1～v1.0.5 同签名，可直接覆盖升级，用户数据完整保留。
+
 ### v1.0.5（2026-12-27，正式签名版）
 
 `versionCode 6` / `versionName 1.0.5` · 资产 `YuanZhiBoTV-v1.0.5-release.apk` · MD5 `61a3d8e1144374d83210f5712ae42bfe` · SHA-256 `7bc21654300356ec7322ae060156af6e330d3aa6d304d811e4677823c85d24e9`

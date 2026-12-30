@@ -355,6 +355,31 @@ private fun PlayCategory(vm: AppViewModel, onChoice: (ChoiceSpec) -> Unit) {
         checked = s.muted,
         onToggle = { vm.updateSettings(vm.settings.copy(muted = it)) }
     )
+    ChoiceRow(
+        title = "缓冲模式",
+        desc = "弱源经常卡顿时，可手动加大缓冲区（加大缓冲会延长起播等待）",
+        valueText = when (s.bufferMode) {
+            "NORMAL" -> "标准（快速起播）"
+            "WEAK" -> "大缓冲（弱源推荐）"
+            "VERY_WEAK" -> "最大缓冲（极弱源）"
+            else -> "自动（检测弱源自动加大）"
+        },
+        onClick = {
+            onChoice(
+                ChoiceSpec(
+                    title = "缓冲模式",
+                    current = s.bufferMode,
+                    options = listOf(
+                        "AUTO" to "自动（检测弱源自动加大）",
+                        "NORMAL" to "标准（快速起播）",
+                        "WEAK" to "大缓冲（弱源推荐）",
+                        "VERY_WEAK" to "最大缓冲（极弱源）"
+                    ),
+                    onSelect = { v -> vm.updateSettings(vm.settings.copy(bufferMode = v)) }
+                )
+            )
+        }
+    )
 }
 
 @Composable

@@ -5,7 +5,7 @@
 > **要求：任何 AI 在本工程做任何修改前，必须先完整阅读本文件第 1～3 节；修改涉及的模块后再对照第 5～7 节；交付前按第 9 节 SOP 验证。**
 > **多智能体协同**：本项目有多个 AI 智能体并行工作，开工前必须阅读根目录 [`智能体留言板.md`](智能体留言板.md) 末尾最近 20 条留言与「当前认领看板」，改共享文件/红线/发版前先留言认领或同步，交付后追加结果留言（只追加，不改写他人留言）。
 >
-> 文档维护基线：2026-12-27，正式版 `v1.0.5`（versionCode 6，正式签名，Git tag `v1.0.5`）、根目录 APK `源直播TV-1.0.5-release.apk`（md5 `61a3d8e1144374d83210f5712ae42bfe`）、GitHub Release `v1.0.5`。
+> 文档维护基线：2026-12-30，正式版 `v1.0.6`（versionCode 7，正式签名，Git tag `v1.0.6`）、根目录 APK `源直播TV-1.0.6-release.apk`（md5 `e983cde45275a1c121b2dd4e34f08ca8`）、GitHub Release `v1.0.6`。
 > 更细的历史截图与逐次实测数据见 `tvapp/README.md`（开发日志 一 ～ 一·二十二）、`.workbuddy/memory/` 与 `docs/`。
 
 ---
@@ -18,11 +18,11 @@
 | 定位 | 纯 Android TV 横屏直播播放器（1920×1080，布局基准 960×540 dp），遥控器 DPAD 全流程可操作；不开发手机端、不做平板触控适配 |
 | 工程根目录 | `/Users/H/TV端项目/IPTV播放器` |
 | Android 工程 | `/Users/H/TV端项目/IPTV播放器/tvapp` |
-| 交付 APK | `/Users/H/TV端项目/IPTV播放器/源直播TV-1.0.5-release.apk`（正式签名，25,685,509 字节；历史 `源直播TV-1.0.4-release.apk`、`源直播TV-1.0.3-release.apk`、`源直播TV-1.0.2-release.apk`、`源直播TV-1.0.1-release.apk`、`源直播TV-1.0.0-debug.apk` 保留） |
+| 交付 APK | `/Users/H/TV端项目/IPTV播放器/源直播TV-1.0.6-release.apk`（正式签名，25,701,885 字节；历史 `源直播TV-1.0.5-release.apk`、`源直播TV-1.0.4-release.apk`、`源直播TV-1.0.3-release.apk`、`源直播TV-1.0.2-release.apk`、`源直播TV-1.0.1-release.apk`、`源直播TV-1.0.0-debug.apk` 保留） |
 | 正式签名密钥 | `tvapp/release/yuanzhibo-release.jks`（RSA 4096，别名 `yuanzhibo`，证书 SHA-256 `001bd8ab08486de0e4e846001b32026cc9273373274f6fa400a2d99679abe4dc`），密码在 `tvapp/release/keystore.properties`，D2 切换前数据备份在 `tvapp/release/d2-pre-v1.0.1-data-backup.tar`；三者均被 gitignore，详见 `RELEASE.md`；**后续升级必须复用同一密钥，丢失即无法发布同签名升级包** |
 | 构建环境 | JDK 17、Android SDK Platform 35、Build-Tools 36、Gradle Wrapper 8.11.1；`tvapp/local.properties` 中 `sdk.dir` 指向本机 SDK（已 gitignore） |
 | 编译配置 | `minSdk 23`、`targetSdk 34`、`compileSdk 35`；`abiFilters = armeabi-v7a, arm64-v8a`（**优先 32 位**） |
-| 测试电视 D2 | `192.168.1.88:5555`，小米电视 / Android 14 / `armeabi-v7a` 纯 32 位 / 1920×1080 density 320 / 当前已装正式版 v1.0.5，用户数据完整保留 |
+| 测试电视 D2 | `192.168.1.88:5555`，小米电视 / Android 14 / `armeabi-v7a` 纯 32 位 / 1920×1080 density 320 / 上次已装正式版 v1.0.5，v1.0.6 待覆盖安装（2026-12-30 发版时离线） |
 | 测试电视 D1 | `192.168.1.123:5555`，MiTV-MFTR0 / Android 11 / `armeabi-v7a` 纯 32 位 / 上次已装正式版 v1.0.3；2026-12-26 发版时离线，v1.0.4 待唤醒后覆盖安装 |
 | 测试 Wi-Fi | SSID `7789`，电视 D2 `192.168.1.88`、D1 `192.168.1.123`、测试手机 `192.168.1.37` |
 | 开源仓库 | `https://github.com/mtvtopcom/yuan-iptv`（`origin`，默认分支 `main`）；Release `v1.0.1` 资产 `YuanZhiBoTV-v1.0.1-release.apk`（保留历史 `v1.0.0` debug 版） |
@@ -47,7 +47,8 @@
   - 把 `checkStall` 改回单条件或缩短阈值。
 - 后台期间（`backgroundPaused = true`）不判卡、不判连接超时；seek 宽限期内不判卡。
 - 代码注释中统一称"弱线卡顿判定（双条件）"，不要再出现"卡顿看门狗"措辞。
-- 触发后的处理策略（v1.0.5）：先在当前线路同线重连最多 2 次（`MAX_STALL_RECONNECT_SAME_LINE = 2`），仍失败才换线；频道已出过画面且仅因卡顿重连失败时保持本台，不自动跳下一频道。此处只改「触发后的重试次数」，判据与 12 秒阈值不变。
+- 触发后的处理策略（v1.0.5）：先在当前线路同线重连最多 2 次（`MAX_STALL_RECONNECT_SAME_LINE = 2`），仍失败才换线；频道已出过画面且仅因卡顿重连失败时保持本台，不自动跳下一频道。此处只改「触发后的重试次数」，判据与 12 秒基础阈值不变。
+- 弱线自适应与手动缓冲模式（v1.0.6）：仍严格使用上述「双条件」判据，基础阈值 `STALL_TIMEOUT_MS = 12_000L` 不变；有近期数据流入（22s）、手动锁线且有数据流入（45s）或缓冲等级 1/2（30s/60s）时**只放宽、不缩短**等待时间。设置页「缓冲模式」可选 AUTO（自适应）/ NORMAL / WEAK / VERY_WEAK，手动模式固定等级并停止自适应升级；AUTO 模式下 HLS（`.m3u8`/`.m3u`）在 Media3 失败后跳过 IJK 兜底直接换线。
 
 ### 2.2 线路记忆与死台记忆
 
@@ -304,13 +305,13 @@ MENU「播放设置」双栏规则：右列 5 主分类，左列当前分类子�
 cd "/Users/H/TV端项目/IPTV播放器/tvapp"
 ./gradlew :app:assembleRelease      # 需本机 tvapp/release/keystore.properties 才带正式签名
 # 产物：tvapp/app/build/outputs/apk/release/app-release.apk
-cp app/build/outputs/apk/release/app-release.apk "../源直播TV-1.0.5-release.apk"
-/Users/H/Library/Android/sdk/build-tools/36.0.0/apksigner verify --print-certs "../源直播TV-1.0.5-release.apk"
-md5 -q "../源直播TV-1.0.5-release.apk"
+cp app/build/outputs/apk/release/app-release.apk "../源直播TV-1.0.6-release.apk"
+/Users/H/Library/Android/sdk/build-tools/36.0.0/apksigner verify --print-certs "../源直播TV-1.0.6-release.apk"
+md5 -q "../源直播TV-1.0.6-release.apk"
 
 adb connect 192.168.1.88:5555        # D2（主测机，已装正式版）
 adb connect 192.168.1.123:5555       # D1（旧 debug 包，签名不同须先 uninstall）
-adb -s 192.168.1.88:5555 install -r "../源直播TV-1.0.5-release.apk"
+adb -s 192.168.1.88:5555 install -r "../源直播TV-1.0.6-release.apk"
 adb -s 192.168.1.88:5555 shell am start -n com.hongtv.tv/.MainActivity
 ```
 
